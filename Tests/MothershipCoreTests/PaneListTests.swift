@@ -44,6 +44,18 @@ struct PaneListTests {
         #expect(found == "/opt/homebrew/bin/tmux")
     }
 
+    @Test func testLocatorPrefersTheBundledTmux() -> Void {
+        let found = TmuxLocator.find(
+            bundled: "/App/Contents/Helpers/tmux", environmentPath: "/x/bin", fileExists: { _ in true })
+        #expect(found == "/App/Contents/Helpers/tmux")
+    }
+
+    @Test func testLocatorSkipsAMissingBundledTmux() -> Void {
+        let found = TmuxLocator.find(
+            bundled: "/App/Contents/Helpers/tmux", environmentPath: nil, fileExists: { $0 == "/opt/homebrew/bin/tmux" })
+        #expect(found == "/opt/homebrew/bin/tmux")
+    }
+
     @Test func testLocatorFallsBackToPath() -> Void {
         let found = TmuxLocator.find(environmentPath: "/x/bin:/y", fileExists: { $0 == "/x/bin/tmux" })
         #expect(found == "/x/bin/tmux")

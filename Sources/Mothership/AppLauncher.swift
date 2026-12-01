@@ -26,12 +26,17 @@ final class AppLauncher {
         self.options = options
     }
 
+    /// The tmux that release builds ship inside the app (absent in plain source builds).
+    private static var bundledTmuxPath: String {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tmux").path
+    }
+
     /// Starts the app, or shows the missing-tmux screen. Safe to call again ("Check Again").
     func launch() async -> Void {
         guard !started else { return }
         let environment = ProcessInfo.processInfo.environment
         guard !options.forceTmuxMissing,
-              let tmuxPath = TmuxLocator.find(environmentPath: environment["PATH"])
+              let tmuxPath = TmuxLocator.find(bundled: Self.bundledTmuxPath, environmentPath: environment["PATH"])
         else {
             phase = .tmuxMissing
             return
