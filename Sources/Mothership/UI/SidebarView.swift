@@ -151,9 +151,9 @@ struct SidebarView: View {
             Label {
                 Text(item.displayName)
             } icon: {
-                StatusDot(status: item.status)
+                StatusDot(status: item.status, isBusy: item.isBusy)
             }
-            .accessibilityValue(StatusDot.accessibilityText(for: item.status))
+            .accessibilityValue(StatusDot.accessibilityText(for: item.status, isBusy: item.isBusy))
             Spacer(minLength: 0)
             accessory()
         }
@@ -446,12 +446,17 @@ private struct GroupHeader<Accessory: View>: View {
 }
 
 /// Green filled = running, gray hollow = never started, gray filled = exited 0, red filled = exited non-zero.
+/// The row's status: a colored dot, or a small spinner while an agent is working.
 private struct StatusDot: View {
     let status: ItemStatus
+    var isBusy = false
 
     var body: some View {
         Group {
             switch status {
+            case .running where isBusy:
+                // Drawn larger than the dot and scaled down, so it fills the same 8×8 spot.
+                ProgressView().controlSize(.mini).scaleEffect(0.6)
             case .running:
                 Circle().fill(.green)
             case .notStarted:
@@ -464,8 +469,9 @@ private struct StatusDot: View {
     }
 
     /// Spoken status, since the dot itself is only a color.
-    static func accessibilityText(for status: ItemStatus) -> String {
+    static func accessibilityText(for status: ItemStatus, isBusy: Bool = false) -> String {
         switch status {
+        case .running where isBusy: "Working"
         case .running: "Running"
         case .notStarted: "Not started"
         case .exited(let code): "Exited (code \(code))"
