@@ -67,6 +67,6 @@ Quitting with ⌘Q leaves everything running; it is all there again the next tim
     ./scripts/build-app.sh      # build build/Mothership.app for this Mac
     ./scripts/release.sh 0.2.0  # build the universal release zip with tmux bundled
 
-To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub Actions runs the tests, builds the zip and attaches it to a new GitHub Release.
+To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub Actions runs the tests, builds the zip and attaches it to a new GitHub Release. To check the build on GitHub without publishing, run the workflow by hand: **Actions › Release › Run workflow**.
 
 The app icon is drawn in `Resources/AppIcon.svg`. After editing it, run `scripts/make-icon.sh` (needs `brew install librsvg`).

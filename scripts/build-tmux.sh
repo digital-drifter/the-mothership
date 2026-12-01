@@ -43,7 +43,8 @@ LIBEVENT_TAR=$(fetch "https://github.com/libevent/libevent/releases/download/rel
 UTF8PROC_TAR=$(fetch "https://github.com/JuliaStrings/utf8proc/releases/download/v$UTF8PROC_VERSION/utf8proc-$UTF8PROC_VERSION.tar.gz" "$UTF8PROC_SHA256")
 
 JOBS=$(sysctl -n hw.ncpu)
-rm -rf "$WORK"
+# Nothing stale or half-built may be left where build-app.sh picks tmux up.
+rm -rf "$WORK" "$OUT"
 
 for arch in "${ARCHS[@]}"; do
     echo "== Building for $arch"
@@ -81,20 +82,23 @@ for arch in "${ARCHS[@]}"; do
     cp "$dir/tmux-$TMUX_VERSION/tmux" "$dir/tmux"
 done
 
-mkdir -p "$OUT"
-lipo -create "$WORK/arm64/tmux" "$WORK/x86_64/tmux" -output "$OUT/tmux"
-strip -x "$OUT/tmux"
+UNIVERSAL="$WORK/tmux"
+lipo -create "$WORK/arm64/tmux" "$WORK/x86_64/tmux" -output "$UNIVERSAL"
+strip -x "$UNIVERSAL"
 
 # The bundle must run on any Mac: both architectures, and only system libraries.
-archs=$(lipo -archs "$OUT/tmux")
+archs=$(lipo -archs "$UNIVERSAL")
 for arch in "${ARCHS[@]}"; do
-    [[ " $archs " == *" $arch "* ]] || { echo "Missing $arch in $OUT/tmux ($archs)" >&2; exit 1; }
+    [[ " $archs " == *" $arch "* ]] || { echo "Missing $arch in the built tmux ($archs)" >&2; exit 1; }
 done
 # Indented lines are the libraries; the unindented ones name the file and architecture.
-if otool -L "$OUT/tmux" | grep -E '^[[:space:]]' | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
-    echo "$OUT/tmux links a library outside macOS (above)" >&2
+if otool -L "$UNIVERSAL" | grep -E '^[[:space:]]' | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
+    echo "The built tmux links a library outside macOS (above)" >&2
     exit 1
 fi
 
+# Only a binary that passed the checks reaches build/tmux.
+mkdir -p "$OUT"
+mv "$UNIVERSAL" "$OUT/tmux"
 echo "$TMUX_VERSION" > "$OUT/VERSION"
 echo "Built $OUT/tmux ($archs)"

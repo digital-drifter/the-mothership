@@ -43,7 +43,7 @@ mkdir -p "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 if $WITH_TMUX; then
-    [ -x build/tmux/tmux ] || scripts/build-tmux.sh
+    scripts/build-tmux.sh   # skips the build when build/tmux/tmux is already the pinned version
     mkdir -p "$APP/Contents/Helpers"
     cp build/tmux/tmux "$APP/Contents/Helpers/tmux"
 fi
