@@ -1,0 +1,34 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode on the runner
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode"
+          swift --version
+
+      - name: Install tmux for the integration tests
+        run: brew install tmux
+
+      - name: Test
+        run: swift test
+
+      - name: Build the release zip
+        run: scripts/release.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "build/Mothership-${GITHUB_REF_NAME#v}.zip" --generate-notes

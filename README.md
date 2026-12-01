@@ -10,17 +10,25 @@ A native macOS command center for your projects. Each project in the sidebar has
 
 ## Installation
 
-You need macOS 15 or later, the Xcode command line tools (Swift 6) and tmux:
+You need macOS 15 or later, on Apple Silicon or Intel. Nothing else: tmux comes inside the app.
+
+1. Download `Mothership-<version>.zip` from the [latest release](https://github.com/digital-drifter/the-mothership/releases/latest) and unzip it.
+2. Move **Mothership** to your Applications folder and open it.
+3. The first time, macOS says it can't be opened, because the app isn't notarized by Apple. Open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**, then confirm. You only need to do this once.
+
+You still install the agents you want to use (Claude Code, Codex, …) as usual.
+
+### Building from source
+
+You need the Xcode command line tools (Swift 6):
 
     xcode-select --install
-    brew install tmux
-
-Then build the app and copy it to Applications:
-
     git clone https://github.com/digital-drifter/the-mothership.git
     cd the-mothership
-    ./scripts/build-app.sh
+    ./scripts/build-app.sh --with-tmux
     cp -R build/Mothership.app /Applications/
+
+`--with-tmux` builds tmux from source and puts it inside the app. Without it the app uses tmux from Homebrew (`brew install tmux`).
 
 ## Usage
 
@@ -51,11 +59,14 @@ Quitting with ⌘Q leaves everything running; it is all there again the next tim
 ## Where things live
 
 - Your projects and settings: `~/Library/Application Support/Mothership/projects.json`, managed by the app.
-- Sessions run on a private tmux server, separate from your own tmux. To list them from a shell: `tmux -L mothership ls`.
+- Sessions run on a private tmux server, separate from your own tmux. To list them from a shell: `/Applications/Mothership.app/Contents/Helpers/tmux -L mothership ls` (or `tmux -L mothership ls` with Homebrew's tmux).
 
 ## Development
 
-    swift test              # run the tests
-    ./scripts/build-app.sh  # build build/Mothership.app
+    swift test                  # run the tests
+    ./scripts/build-app.sh      # build build/Mothership.app for this Mac
+    ./scripts/release.sh 0.2.0  # build the universal release zip with tmux bundled
+
+To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub Actions runs the tests, builds the zip and attaches it to a new GitHub Release.
 
 The app icon is drawn in `Resources/AppIcon.svg`. After editing it, run `scripts/make-icon.sh` (needs `brew install librsvg`).
