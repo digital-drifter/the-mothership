@@ -13,16 +13,16 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Use the newest released Xcode on the runner
+      # Pinned to the Xcode the app is developed with (Swift 6.3); SwiftTerm needs at least that.
+      - name: Use Xcode 26.5
         run: |
-          xcode="$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)"
-          sudo xcode-select -s "$xcode"
+          sudo xcode-select -s /Applications/Xcode_26.5.app
           swift --version
 
       - name: Install tmux for the integration tests
