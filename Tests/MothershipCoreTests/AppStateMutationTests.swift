@@ -484,6 +484,27 @@ import Testing
         #expect(project("es", in: store)?.terminalOrder == ["ms-es-term-2"])
     }
 
+    @Test func testABusyAgentStaysBusyWithoutRedrawingAsItKeepsPrinting() async throws -> Void {
+        let fake = FakeTmux(panes: [makePane("ms-es-agent-1", kind: .agent, name: "A", activity: 100)])
+        let clock = TestClock(seconds: 100)
+        let (state, _) = try makeState(tmux: fake, now: { clock.date })
+        await state.refresh()
+        #expect(state.sections[0].agents[0].isBusy)
+        await fake.script([[makePane("ms-es-agent-1", kind: .agent, name: "A", activity: 101)]])
+        clock.seconds = 101
+        let changed = Signals()
+        withObservationTracking {
+            _ = state.sections
+        } onChange: {
+            changed.add(1)
+        }
+        await state.refresh()
+        #expect(changed.all.isEmpty)
+        clock.seconds = 110
+        await state.refresh()
+        #expect(!state.sections[0].agents[0].isBusy)
+    }
+
     @Test func testARefreshThatChangesNothingDoesNotRedrawTheSidebar() async throws -> Void {
         let fake = FakeTmux(panes: [makePane("ms-es-term-1", kind: .terminal, name: "One")])
         let (state, _) = try makeState(tmux: fake)

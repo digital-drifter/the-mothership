@@ -4,7 +4,7 @@ import Testing
 
 struct PaneListTests {
     @Test func testParsesLivePane() -> Void {
-        let line = "ms-proj-cmd-web\t%3\t4242\t1700000000\t0\t\tproj\tcmd\tWeb\t"
+        let line = "ms-proj-cmd-web\t%3\t4242\t1700000000\t0\t\tproj\tcmd\tWeb\t\t1700000005"
         let panes = PaneListFormat.parse(line + "\n")
         #expect(panes.count == 1)
         #expect(panes[0].sessionName == "ms-proj-cmd-web")
@@ -20,7 +20,7 @@ struct PaneListTests {
     }
 
     @Test func testParsesDeadPaneWithStatus() -> Void {
-        let line = "ms-proj-agent-abc123\t%4\t99\t1700000001\t1\t3\tproj\tagent\tClaude\tclaude"
+        let line = "ms-proj-agent-abc123\t%4\t99\t1700000001\t1\t3\tproj\tagent\tClaude\tclaude\t1700000005"
         let panes = PaneListFormat.parse(line)
         #expect(panes.count == 1)
         #expect(panes[0].isDead)
@@ -33,7 +33,7 @@ struct PaneListTests {
         let output = [
             "work\t%1\t1\t1\t0\t\t\t\t\t",
             "ms-a\t%2\t3",
-            "ms-proj-term-zzzzzz\t%5\t7\t1700000002\t0\t\tproj\tterm\tShell\t",
+            "ms-proj-term-zzzzzz\t%5\t7\t1700000002\t0\t\tproj\tterm\tShell\t\t1700000005",
         ].joined(separator: "\n")
         let panes = PaneListFormat.parse(output)
         #expect(panes.map(\.sessionName) == ["ms-proj-term-zzzzzz"])
@@ -63,5 +63,10 @@ struct PaneListTests {
         for line in required {
             #expect(TmuxConfig.contents.contains(line), "missing \(line)")
         }
+    }
+
+    @Test func testParsesTheLastActivityTime() -> Void {
+        let line = "ms-proj-agent-abc123\t%4\t99\t1700000001\t0\t\tproj\tagent\tClaude\tclaude\t1700000005"
+        #expect(PaneListFormat.parse(line)[0].lastActivity == 1_700_000_005)
     }
 }

@@ -17,6 +17,8 @@ public final class AppState {
     @ObservationIgnored private let stopGracePeriod: Duration
     @ObservationIgnored private let signalProcessGroup: (Int32) -> Void
     @ObservationIgnored private let directoryExists: (String) -> Bool
+    /// The clock that decides which agents count as busy.
+    @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var panes: [PaneInfo] = []
     @ObservationIgnored private var respawns = RespawnTracker()
     /// False until the store has been loaded; until then every command would look like an orphan.
@@ -41,8 +43,10 @@ public final class AppState {
         directoryExists: @escaping (String) -> Bool = { path in
             var isDirectory: ObjCBool = false
             return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
-        }
+        },
+        now: @escaping () -> Date = Date.init
     ) {
+        self.now = now
         self.tmux = tmux
         self.store = store
         self.shell = shell
@@ -357,7 +361,7 @@ public final class AppState {
     }
 
     private func rebuildSections() -> Void {
-        sections = SidebarBuilder.build(config: config, panes: panes)
+        sections = SidebarBuilder.build(config: config, panes: panes, now: Int(now().timeIntervalSince1970))
     }
 }
 

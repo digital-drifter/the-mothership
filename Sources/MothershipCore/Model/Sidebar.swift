@@ -12,13 +12,18 @@ public struct SidebarItem: Identifiable, Equatable, Sendable {
     public var displayName: String
     public var status: ItemStatus
     public var isOrphan: Bool
+    /// A running agent that printed something in the last few seconds, so it is probably working.
+    public var isBusy: Bool
 
-    public init(id: String, kind: ItemKind, displayName: String, status: ItemStatus, isOrphan: Bool) {
+    public init(
+        id: String, kind: ItemKind, displayName: String, status: ItemStatus, isOrphan: Bool, isBusy: Bool = false
+    ) {
         self.id = id
         self.kind = kind
         self.displayName = displayName
         self.status = status
         self.isOrphan = isOrphan
+        self.isBusy = isBusy
     }
 }
 
@@ -46,7 +51,25 @@ public struct ProjectSection: Identifiable, Equatable, Sendable {
 }
 
 public enum SidebarBuilder {
-    public static func build(config: MothershipConfig, panes: [PaneInfo]) -> [ProjectSection] {
+    /// How recently an agent must have printed to count as busy.
+    public static let busyWindowSeconds = 3
+
+    /// `now` is epoch seconds, compared with each pane's `lastActivity`.
+    public static func build(config: MothershipConfig, panes: [PaneInfo], now: Int = 0) -> [ProjectSection] {
+        let busy = Set(panes.filter { pane in
+            guard pane.kind == .agent, !pane.isDead, let last = pane.lastActivity else { return false }
+            return now - last <= busyWindowSeconds
+        }.map(\.sessionName))
+        return sections(config: config, panes: panes).map { section in
+            var section = section
+            for index in section.agents.indices {
+                section.agents[index].isBusy = busy.contains(section.agents[index].id)
+            }
+            return section
+        }
+    }
+
+    private static func sections(config: MothershipConfig, panes: [PaneInfo]) -> [ProjectSection] {
         let known = panes.filter { $0.kind != nil }
         var sections = config.projects.map { project -> ProjectSection in
             let projectPanes = known.filter { $0.project == project.slug }

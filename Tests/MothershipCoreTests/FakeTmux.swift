@@ -64,6 +64,7 @@ actor FakeTmux: TmuxCommanding {
             [
                 pane.sessionName, pane.paneID, String(pane.pid), String(pane.created), pane.isDead ? "1" : "0",
                 pane.deadStatus.map(String.init) ?? "", pane.project, pane.kind?.rawValue ?? "", pane.name, pane.template,
+                pane.lastActivity.map(String.init) ?? "",
             ].joined(separator: "\t")
         }.joined(separator: "\n")
     }

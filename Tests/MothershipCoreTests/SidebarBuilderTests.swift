@@ -4,11 +4,11 @@ import Testing
 
 private func pane(
     _ session: String, project: String = "app", kind: ItemKind, name: String = "", created: Int = 1,
-    dead: Bool = false, status: Int? = nil
+    dead: Bool = false, status: Int? = nil, activity: Int? = nil
 ) -> PaneInfo {
     PaneInfo(
         sessionName: session, paneID: "%1", pid: dead ? 0 : 10, created: created, isDead: dead,
-        deadStatus: status, project: project, kind: kind, name: name, template: "")
+        deadStatus: status, project: project, kind: kind, name: name, template: "", lastActivity: activity)
 }
 
 private let vite = CommandConfig(slug: "vite", name: "Vite", run: "npm run dev", autostart: true)
@@ -139,5 +139,27 @@ struct SidebarBuilderTests {
 
     @Test func testAutostartIgnoresNonAutostartCommands() -> Void {
         #expect(AutostartPlanner.commandsToStart(config: config([queue]), panes: []).isEmpty)
+    }
+
+    @Test func testAnAgentThatPrintedInTheLastThreeSecondsIsBusy() -> Void {
+        let panes = [
+            pane("ms-app-agent-a", kind: .agent, name: "A", activity: 97),
+            pane("ms-app-agent-b", kind: .agent, name: "B", activity: 96),
+            pane("ms-app-agent-c", kind: .agent, name: "C"),
+            pane("ms-app-agent-d", kind: .agent, name: "D", dead: true, status: 0, activity: 100),
+        ]
+        let agents = SidebarBuilder.build(config: config([]), panes: panes, now: 100)[0].agents
+        let busy = Dictionary(uniqueKeysWithValues: agents.map { ($0.displayName, $0.isBusy) })
+        #expect(busy == ["A": true, "B": false, "C": false, "D": false])
+    }
+
+    @Test func testCommandsAndTerminalsAreNeverBusy() -> Void {
+        let panes = [
+            pane("ms-app-cmd-vite", kind: .command, name: "Vite", activity: 100),
+            pane("ms-app-term-1", kind: .terminal, name: "T", activity: 100),
+        ]
+        let section = SidebarBuilder.build(config: config([vite]), panes: panes, now: 100)[0]
+        #expect(!section.commands[0].isBusy)
+        #expect(!section.terminals[0].isBusy)
     }
 }

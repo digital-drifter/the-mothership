@@ -11,10 +11,12 @@ public struct PaneInfo: Equatable, Sendable {
     public var kind: ItemKind?
     public var name: String
     public var template: String
+    /// When the session last printed anything (epoch seconds), from tmux's `window_activity`.
+    public var lastActivity: Int?
 
     public init(
         sessionName: String, paneID: String, pid: Int32, created: Int, isDead: Bool, deadStatus: Int?,
-        project: String, kind: ItemKind?, name: String, template: String
+        project: String, kind: ItemKind?, name: String, template: String, lastActivity: Int? = nil
     ) {
         self.sessionName = sessionName
         self.paneID = paneID
@@ -26,6 +28,7 @@ public struct PaneInfo: Equatable, Sendable {
         self.kind = kind
         self.name = name
         self.template = template
+        self.lastActivity = lastActivity
     }
 }
 
@@ -33,12 +36,13 @@ public enum PaneListFormat {
     public static let format: String = [
         "#{session_name}", "#{pane_id}", "#{pane_pid}", "#{session_created}", "#{pane_dead}",
         "#{pane_dead_status}", "#{@ms_project}", "#{@ms_kind}", "#{@ms_name}", "#{@ms_template}",
+        "#{window_activity}",
     ].joined(separator: "\t")
 
     public static func parse(_ output: String) -> [PaneInfo] {
         output.split(whereSeparator: \.isNewline).compactMap { line -> PaneInfo? in
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard fields.count == 10, fields[0].hasPrefix("ms-") else { return nil }
+            guard fields.count == 11, fields[0].hasPrefix("ms-") else { return nil }
             return PaneInfo(
                 sessionName: fields[0],
                 paneID: fields[1],
@@ -49,7 +53,8 @@ public enum PaneListFormat {
                 project: fields[6],
                 kind: ItemKind(rawValue: fields[7]),
                 name: fields[8],
-                template: fields[9]
+                template: fields[9],
+                lastActivity: Int(fields[10])
             )
         }
     }
