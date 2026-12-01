@@ -186,16 +186,22 @@ public final class AppState {
 
     @discardableResult
     public func newTerminal(projectSlug: String) async -> String? {
-        await create(projectSlug: projectSlug, kind: .terminal, prefix: "Terminal", template: "", run: nil)
+        await create(projectSlug: projectSlug, kind: .terminal, name: "Terminal \(nextNumber(prefix: "Terminal", in: projectSlug))", template: "", run: nil)
     }
 
+    /// Starts a catalog agent under the given name, used as typed (trimmed). Returns its session name.
     @discardableResult
-    public func newAgent(projectSlug: String, agentID: String) async -> String? {
+    public func newAgent(projectSlug: String, agentID: String, name: String) async -> String? {
         guard isAgentEnabled(agentID), let agent = AgentCatalog.all.first(where: { $0.id == agentID }) else {
             actionError = "Unknown agent: \(agentID)"
             return nil
         }
-        return await create(projectSlug: projectSlug, kind: .agent, prefix: agent.name, template: agent.name, run: agent.run)
+        let cleaned = Self.trimmed(name)
+        guard !cleaned.isEmpty else {
+            actionError = "Name can't be empty."
+            return nil
+        }
+        return await create(projectSlug: projectSlug, kind: .agent, name: cleaned, template: agent.name, run: agent.run)
     }
 
     /// Kills the private tmux server. Returns false (and sets `actionError`) when that failed.
@@ -214,13 +220,12 @@ public final class AppState {
 
     // MARK: - Helpers
 
-    private func create(projectSlug: String, kind: ItemKind, prefix: String, template: String, run: String?) async -> String? {
+    private func create(projectSlug: String, kind: ItemKind, name: String, template: String, run: String?) async -> String? {
         guard let project = config.projects.first(where: { $0.slug == projectSlug }) else {
             actionError = "Unknown project: \(projectSlug)"
             return nil
         }
         guard folderExists(project) else { return nil }
-        let name = "\(prefix) \(nextNumber(prefix: prefix, in: projectSlug))"
         pendingNames[projectSlug, default: []].insert(name)
         defer { pendingNames[projectSlug]?.remove(name) }
         let session = SessionName.make(projectSlug: projectSlug, kind: kind, id: SessionName.randomID())
@@ -521,7 +526,7 @@ extension AppState {
             actionError = cleaned.isEmpty ? "Name can't be empty." : "Command can't be empty."
             return nil
         }
-        return await create(projectSlug: projectSlug, kind: .agent, prefix: cleaned, template: cleaned, run: command)
+        return await create(projectSlug: projectSlug, kind: .agent, name: cleaned, template: cleaned, run: command)
     }
 
     // MARK: - Reordering

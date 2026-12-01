@@ -25,10 +25,10 @@ Then build the app and copy it to Applications:
 ## Usage
 
 1. **Add a project:** click **Add Project** at the bottom of the sidebar (or press ⌘O) and choose the project's folder.
-2. **Start an agent:** click **+** next to Agents and pick one. **Custom…** runs any one-off command.
+2. **Start an agent:** click **+** next to Agents, pick one and give it a name (it starts out as the agent's name, such as "Claude Code"). **Custom…** runs any one-off command under a name you choose.
 3. **Add a command:** click **+** next to Commands and give it a name and a command such as `npm run dev`. It is added stopped: click the play button on its row to start it, and the stop button to stop it. Tick **Start automatically** to have it start whenever Mothership opens. Right-click a command for the same start and stop, plus restart, edit and delete.
 4. **Open a terminal:** click **+** next to Terminals for a shell in the project folder.
-5. **Choose your agents:** open **Settings** (⌘,) and tick the agents you use. Only those appear in the Agents **+** menu.
+5. **Choose your agents:** open **Settings** (⌘,) and tick the agents you use. Only those appear in the Agents **+** menu. Built in are Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot, Cursor Agent, Aider, OpenCode and Amp; each needs its command-line tool installed (Antigravity's is `agy`).
 
 Drag an agent, command or terminal up or down to reorder it within its group.
 

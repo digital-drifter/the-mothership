@@ -144,16 +144,16 @@ import Testing
         #expect(Array(create[s...].prefix(2)) == ["/bin/zsh", "-l"])
     }
 
-    @Test func testNewAgentUsesTheCatalogEntry() async throws -> Void {
+    @Test func testNewAgentUsesTheCatalogEntryAndTheGivenName() async throws -> Void {
         let fake = FakeTmux()
         let (state, _) = try makeState(tmux: fake)
-        let session = try #require(await state.newAgent(projectSlug: "es", agentID: "claude"))
+        let session = try #require(await state.newAgent(projectSlug: "es", agentID: "claude", name: "  Reviewer "))
         #expect(session.hasPrefix("ms-es-agent-"))
         let create = try #require(await fake.calls.first { $0.first == "new-session" })
         let s = try #require(create.firstIndex(of: "/bin/zsh"))
         #expect(Array(create[s...].prefix(3)) == ["/bin/zsh", "-lc", "claude"])
         let n = try #require(create.firstIndex(of: "@ms_name"))
-        #expect(create[n + 1] == "Claude Code 1")
+        #expect(create[n + 1] == "Reviewer")
         let t = try #require(create.firstIndex(of: "@ms_template"))
         #expect(create[t + 1] == "Claude Code")
     }
@@ -367,7 +367,7 @@ import Testing
         #expect(await state.newTerminal(projectSlug: "es") == nil)
         #expect(state.actionError == "Folder not found: /Users/test/Code/es")
         state.actionError = nil
-        #expect(await state.newAgent(projectSlug: "es", agentID: "claude") == nil)
+        #expect(await state.newAgent(projectSlug: "es", agentID: "claude", name: "Claude Code") == nil)
         #expect(state.actionError == "Folder not found: /Users/test/Code/es")
         #expect(await fake.calls.isEmpty)
     }
@@ -377,9 +377,17 @@ import Testing
         let (state, _) = try makeState(tmux: fake)
         for id in ["codex", "nope"] {
             state.actionError = nil
-            #expect(await state.newAgent(projectSlug: "es", agentID: id) == nil)
+            #expect(await state.newAgent(projectSlug: "es", agentID: id, name: "Agent") == nil)
             #expect(state.actionError == "Unknown agent: \(id)")
         }
+        #expect(await !fake.calls.contains { $0.first == "new-session" })
+    }
+
+    @Test func testNewAgentWithABlankNameSetsError() async throws -> Void {
+        let fake = FakeTmux()
+        let (state, _) = try makeState(tmux: fake)
+        #expect(await state.newAgent(projectSlug: "es", agentID: "claude", name: "  ") == nil)
+        #expect(state.actionError == "Name can't be empty.")
         #expect(await !fake.calls.contains { $0.first == "new-session" })
     }
 }

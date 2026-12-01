@@ -399,7 +399,7 @@ import Testing
         let s = try #require(create.firstIndex(of: "/bin/zsh"))
         #expect(Array(create[s...].prefix(3)) == ["/bin/zsh", "-lc", "claude --resume"])
         let n = try #require(create.firstIndex(of: "@ms_name"))
-        #expect(create[n + 1] == "Claude Resume 1")
+        #expect(create[n + 1] == "Claude Resume")
         let t = try #require(create.firstIndex(of: "@ms_template"))
         #expect(create[t + 1] == "Claude Resume")
         #expect(state.config.enabledAgents == before)

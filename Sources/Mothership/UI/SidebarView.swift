@@ -14,6 +14,8 @@ struct SidebarView: View {
     @State private var removing: ProjectSection?
     @State private var sheet: Sheet?
     @State private var deletingCommand: CommandDeletion?
+    @State private var namingAgent: NewAgent?
+    @State private var agentNameDraft = ""
 
     var body: some View {
         List(selection: $navigation.selection) {
@@ -30,17 +32,22 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
-            HStack {
-                Button {
-                    addProjectInteractively(state: state, navigation: navigation)
-                } label: {
-                    Label("Add Project", systemImage: "plus")
+            VStack(spacing: 0) {
+                Divider()
+                HStack {
+                    Button {
+                        addProjectInteractively(state: state, navigation: navigation)
+                    } label: {
+                        Label("Add Project", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
                 }
-                .buttonStyle(.borderless)
-                Spacer()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            // Opaque, so rows scrolling underneath don't show through the button.
+            .background(Color(nsColor: .windowBackgroundColor))
         }
         .alert("Rename Project", isPresented: isPresented($renamingProject), presenting: renamingProject) { section in
             TextField("Name", text: $projectRenameDraft)
@@ -74,6 +81,13 @@ struct SidebarView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Its process is still running and will be ended.")
+        }
+        .alert(
+            "New \(namingAgent?.agent.name ?? "Agent")", isPresented: isPresented($namingAgent), presenting: namingAgent
+        ) { request in
+            TextField("Name", text: $agentNameDraft)
+            Button("Start") { start(request) }
+            Button("Cancel", role: .cancel) {}
         }
         .alert("Rename", isPresented: isPresented($renaming), presenting: renaming) { item in
             TextField("Name", text: $renameDraft)
@@ -203,11 +217,8 @@ struct SidebarView: View {
     private func showAgentMenu(_ section: ProjectSection) -> Void {
         var entries: [PopUpMenu.Entry] = state.enabledAgents.map { agent in
             .item(agent.name) {
-                Task {
-                    if let id = await state.newAgent(projectSlug: section.id, agentID: agent.id) {
-                        navigation.selection = id
-                    }
-                }
+                agentNameDraft = agent.name
+                namingAgent = NewAgent(agent: agent, projectSlug: section.id)
             }
         }
         if !entries.isEmpty { entries.append(.divider) }
@@ -327,6 +338,16 @@ struct SidebarView: View {
         }
     }
 
+    private func start(_ request: NewAgent) -> Void {
+        let name = agentNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        Task {
+            if let id = await state.newAgent(projectSlug: request.projectSlug, agentID: request.agent.id, name: name) {
+                navigation.selection = id
+            }
+        }
+    }
+
     private func rename(_ item: SidebarItem) -> Void {
         let name = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
@@ -375,6 +396,12 @@ private enum Sheet: Identifiable {
         case .customAgent(let slug): "custom-agent-\(slug)"
         }
     }
+}
+
+/// A catalog agent picked from the `+` menu, waiting for its name.
+private struct NewAgent {
+    let agent: KnownAgent
+    let projectSlug: String
 }
 
 /// A running command waiting for confirmation before it is deleted.

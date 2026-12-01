@@ -16,6 +16,7 @@ public enum AgentCatalog {
         KnownAgent(id: "claude", name: "Claude Code", run: "claude"),
         KnownAgent(id: "codex", name: "Codex", run: "codex"),
         KnownAgent(id: "gemini", name: "Gemini CLI", run: "gemini"),
+        KnownAgent(id: "antigravity", name: "Antigravity", run: "agy"),
         KnownAgent(id: "copilot", name: "GitHub Copilot", run: "copilot"),
         KnownAgent(id: "cursor", name: "Cursor Agent", run: "cursor-agent"),
         KnownAgent(id: "aider", name: "Aider", run: "aider"),
