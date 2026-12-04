@@ -203,6 +203,7 @@ struct SidebarView: View {
         case .agent: shown = section.agents
         case .command: shown = section.commands
         case .terminal: shown = section.terminals
+        case .tool: return nil
         }
         return { source, destination in
             state.move(kind: kind, projectSlug: section.id, shown: shown.map(\.id), from: source, to: destination)

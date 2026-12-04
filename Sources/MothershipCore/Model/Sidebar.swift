@@ -35,10 +35,12 @@ public struct ProjectSection: Identifiable, Equatable, Sendable {
     public var agents: [SidebarItem]
     public var commands: [SidebarItem]
     public var terminals: [SidebarItem]
+    /// The project's tools, in the order they were added.
+    public var tools: [ToolRow]
 
     public init(
         id: String, name: String, path: String?, isOrphan: Bool,
-        agents: [SidebarItem], commands: [SidebarItem], terminals: [SidebarItem]
+        agents: [SidebarItem], commands: [SidebarItem], terminals: [SidebarItem], tools: [ToolRow] = []
     ) {
         self.id = id
         self.name = name
@@ -47,6 +49,7 @@ public struct ProjectSection: Identifiable, Equatable, Sendable {
         self.agents = agents
         self.commands = commands
         self.terminals = terminals
+        self.tools = tools
     }
 }
 
@@ -55,7 +58,9 @@ public enum SidebarBuilder {
     public static let busyWindowSeconds = 3
 
     /// `now` is epoch seconds, compared with each pane's `lastActivity`.
-    public static func build(config: MothershipConfig, panes: [PaneInfo], now: Int = 0) -> [ProjectSection] {
+    public static func build(
+        config: MothershipConfig, panes: [PaneInfo], now: Int = 0, newCounts: [String: Int] = [:]
+    ) -> [ProjectSection] {
         let busy = Set(panes.filter { pane in
             guard pane.kind == .agent, !pane.isDead, let last = pane.lastActivity else { return false }
             return now - last <= busyWindowSeconds
@@ -65,7 +70,27 @@ public enum SidebarBuilder {
             for index in section.agents.indices {
                 section.agents[index].isBusy = busy.contains(section.agents[index].id)
             }
+            if !section.isOrphan, let project = config.projects.first(where: { $0.slug == section.id }) {
+                section.tools = toolRows(
+                    scope: .project(project.slug), tools: project.tools, panes: panes, newCounts: newCounts)
+            }
             return section
+        }
+    }
+
+    /// One row per tool. `newCounts` is each tool's number of result items not yet dismissed, by `ToolRef.id`.
+    public static func toolRows(
+        scope: ToolScope, tools: [ToolConfig], panes: [PaneInfo], newCounts: [String: Int]
+    ) -> [ToolRow] {
+        let scoped = panes.filter { $0.kind == .tool && $0.project == scope.projectID }
+        return tools.map { tool in
+            let ref = ToolRef(scope: scope, slug: tool.slug)
+            let mine = scoped.filter { ToolRef.parse(template: $0.template, projectID: $0.project)?.ref == ref }
+            // A background run's pane shows nothing (its output goes to a file), so only sessions are listed.
+            let sessions = tool.mode == .session ? mine.sorted(by: ordered).map { item(from: $0, orphan: false) } : []
+            return ToolRow(
+                ref: ref, name: tool.name, mode: tool.mode, isRunning: mine.contains { !$0.isDead },
+                newCount: newCounts[ref.id] ?? 0, sessions: sessions)
         }
     }
 

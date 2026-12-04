@@ -1,0 +1,257 @@
+import Foundation
+import Testing
+@testable import MothershipCore
+
+@MainActor
+struct AppStateToolsTests {
+    private let appRef = ToolRef(scope: .app, slug: "triage")
+
+    private func tool(_ name: String = "Triage", mode: ToolConfig.Mode = .background) -> ToolConfig {
+        var tool = ToolConfig(slug: "", name: name, instructions: "Look at {{input}}.")
+        tool.mode = mode
+        tool.allow = ["Bash(ls *)"]
+        return tool
+    }
+
+    private func newSessionCalls(_ tmux: FakeTmux) async -> [[String]] {
+        await tmux.calls.filter { $0.first == "new-session" }
+    }
+
+    private func toolPane(_ state: AppState, ref: ToolRef, dead: Bool, status: Int = 0) -> PaneInfo {
+        let run = state.toolRuns[ref.id]!.first!.id
+        return PaneInfo(
+            sessionName: SessionName.make(projectSlug: ref.scope.projectID, kind: .tool, id: "\(ref.slug)-\(run)"),
+            paneID: "%9", pid: dead ? 0 : 500, created: 1, isDead: dead, deadStatus: dead ? status : nil,
+            project: ref.scope.projectID, kind: .tool, name: "Triage", template: ref.template(run: run))
+    }
+
+    @Test func testSavingANewToolGivesItASlugAndListsIt() throws -> Void {
+        let (state, store) = try makeState(tmux: FakeTmux())
+        let ref = state.saveTool(tool(), scope: .app)
+        #expect(ref == appRef)
+        #expect(state.appTools.map(\.name) == ["Triage"])
+        #expect(store.load().config.tools.map(\.slug) == ["triage"])
+
+        let second = state.saveTool(tool(), scope: .app)
+        #expect(second?.slug == "triage-2")
+
+        let inProject = state.saveTool(tool("Deploy check"), scope: .project("es"))
+        #expect(inProject == ToolRef(scope: .project("es"), slug: "deploy-check"))
+        #expect(state.sections.first { $0.id == "es" }?.tools.map(\.name) == ["Deploy check"])
+    }
+
+    @Test func testSavingAnExistingToolUpdatesIt() throws -> Void {
+        let (state, _) = try makeState(tmux: FakeTmux())
+        state.saveTool(tool(), scope: .app)
+        var edited = state.config.tools[0]
+        edited.name = "Slack triage"
+        edited.instructions = "New."
+        #expect(state.saveTool(edited, scope: .app) == appRef)
+        #expect(state.config.tools.count == 1)
+        #expect(state.config.tools[0].name == "Slack triage")
+        #expect(state.config.tools[0].slug == "triage")
+    }
+
+    @Test func testAToolNeedsANameAndInstructions() throws -> Void {
+        let (state, _) = try makeState(tmux: FakeTmux())
+        #expect(state.validateTool(name: "  ", instructions: "x") == "Name can't be empty.")
+        #expect(state.validateTool(name: "A", instructions: " \n") == "Instructions can't be empty.")
+        #expect(state.validateTool(name: "A", instructions: "x") == nil)
+        var blank = tool()
+        blank.instructions = ""
+        #expect(state.saveTool(blank, scope: .app) == nil)
+        #expect(state.actionError == "Instructions can't be empty.")
+    }
+
+    @Test func testRunningABackgroundToolStartsItsScriptInTmux() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+
+        let session = await state.runTool(appRef, input: "order 42")
+
+        let run = try #require(state.toolRuns[appRef.id]?.first)
+        #expect(session == SessionName.make(projectSlug: "_app", kind: .tool, id: "triage-\(run.id)"))
+        #expect(run.finishedAt == nil)
+        #expect(run.input == "order 42")
+        #expect(run.trigger == .manual)
+        let folder = state.toolRunDirectory(appRef, run: run.id)
+        let prompt = try String(contentsOf: folder.appendingPathComponent("prompt.txt"), encoding: .utf8)
+        #expect(prompt.hasPrefix("Look at order 42."))
+        let script = try String(contentsOf: folder.appendingPathComponent("run.sh"), encoding: .utf8)
+        #expect(script.contains("--allowedTools 'Bash(ls *)'"))
+
+        let call = try #require(await newSessionCalls(tmux).first)
+        #expect(call.contains(session ?? ""))
+        #expect(call.contains("sh \(ToolScript.quote(folder.appendingPathComponent("run.sh").path))"))
+        #expect(call.contains("@ms_kind") && call.contains("tool"))
+        #expect(call.contains(appRef.template(run: run.id)))
+    }
+
+    @Test func testAProjectToolRunsInTheProjectFolder() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        let ref = try #require(state.saveTool(tool(), scope: .project("es")))
+        await state.runTool(ref, input: nil)
+        let run = try #require(state.toolRuns[ref.id]?.first)
+        let script = try String(
+            contentsOf: state.toolRunDirectory(ref, run: run.id).appendingPathComponent("run.sh"), encoding: .utf8)
+        #expect(script.contains("cd '/Users/test/Code/es' || exit 97"))
+    }
+
+    @Test func testAToolAlreadyRunningIsNotStartedAgain() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        await tmux.script([[toolPane(state, ref: appRef, dead: false)]])
+        await state.refresh()
+        #expect(state.appTools.first?.isRunning == true)
+
+        await state.runTool(appRef, input: nil)
+
+        #expect(await newSessionCalls(tmux).count == 1)
+        #expect(state.toolRuns[appRef.id]?.count == 1)
+    }
+
+    @Test func testAFinishedRunIsCollectedAndItsSessionClosed() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        let run = try #require(state.toolRuns[appRef.id]?.first)
+        let result = #"{"is_error":false,"total_cost_usd":0.02,"structured_output":{"summary":"One.","items":[{"id":"m1","title":"Clear 42","body":"b","commands":[{"label":"Clear","command":"php artisan x 42"}]}]}}"#
+        try Data(result.utf8).write(to: state.toolRunDirectory(appRef, run: run.id).appendingPathComponent("result.json"))
+        let pane = toolPane(state, ref: appRef, dead: true)
+        await tmux.script([[pane], []])
+
+        await state.refresh()
+
+        let finished = try #require(state.toolRuns[appRef.id]?.first)
+        #expect(finished.finishedAt != nil)
+        #expect(finished.failure == nil)
+        #expect(finished.summary == "One.")
+        #expect(finished.costUSD == 0.02)
+        #expect(state.inbox(for: appRef).map(\.item.title) == ["Clear 42"])
+        #expect(state.appTools.first?.newCount == 1)
+        #expect(await tmux.calls.contains(["kill-session", "-t", SessionName.target(pane.sessionName)]))
+    }
+
+    @Test func testARunThatWroteNothingIsAFailure() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        await tmux.script([[toolPane(state, ref: appRef, dead: true, status: 127)], []])
+
+        await state.refresh()
+
+        #expect(state.toolRuns[appRef.id]?.first?.failure == "Claude Code produced no result (exit code 127).")
+    }
+
+    @Test func testARunWhoseSessionVanishedIsMarkedFailed() async throws -> Void {
+        let tmux = FakeTmux()
+        let clock = TestClock(seconds: 1_800_000_000)
+        let (state, _) = try makeState(tmux: tmux, now: { clock.date })
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        #expect(state.toolRuns[appRef.id]?.first?.finishedAt == nil)
+
+        // Right after the start the session may simply not be listed yet.
+        await state.refresh()
+        #expect(state.toolRuns[appRef.id]?.first?.failure == nil)
+
+        clock.seconds += 60
+        await state.refresh()
+        #expect(state.toolRuns[appRef.id]?.first?.failure == "The run ended without a result.")
+    }
+
+    @Test func testDismissingHidesAnItemForGood() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        let run = try #require(state.toolRuns[appRef.id]?.first)
+        let result = #"{"is_error":false,"structured_output":{"summary":"s","items":[{"id":"m1","title":"A","body":"b"},{"title":"B","body":"b"}]}}"#
+        try Data(result.utf8).write(to: state.toolRunDirectory(appRef, run: run.id).appendingPathComponent("result.json"))
+        await tmux.script([[toolPane(state, ref: appRef, dead: true)], []])
+        await state.refresh()
+        #expect(state.appTools.first?.newCount == 2)
+
+        state.dismiss("m1", in: appRef)
+        #expect(state.inbox(for: appRef).map(\.item.title) == ["B"])
+        #expect(state.appTools.first?.newCount == 1)
+
+        state.dismissAll(in: appRef)
+        #expect(state.inbox(for: appRef).isEmpty)
+        #expect(state.appTools.first?.newCount == 0)
+    }
+
+    @Test func testASessionToolOpensALiveSession() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(mode: .session), scope: .app)
+
+        let session = try #require(await state.runTool(appRef, input: nil))
+
+        // Nothing to collect later, so no run is recorded.
+        #expect(state.toolRuns[appRef.id]?.isEmpty != false)
+        let live = PaneInfo(
+            sessionName: session, paneID: "%3", pid: 77, created: 5, isDead: false, deadStatus: nil,
+            project: "_app", kind: .tool, name: "Triage", template: "triage/\(session.suffix(22))")
+        await tmux.script([[live]])
+        await state.refresh()
+        #expect(state.appTools.first?.sessions.map(\.id) == [session])
+        #expect(state.appTools.first?.isRunning == true)
+    }
+
+    @Test func testStoppingAToolKillsItsRunAndRecordsThat() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        let pane = toolPane(state, ref: appRef, dead: false)
+        await tmux.script([[pane], []])
+        await state.refresh()
+
+        await state.stopTool(appRef)
+
+        #expect(await tmux.calls.contains(["kill-session", "-t", SessionName.target(pane.sessionName)]))
+        #expect(state.toolRuns[appRef.id]?.first?.failure == "Stopped.")
+        #expect(state.appTools.first?.isRunning == false)
+    }
+
+    @Test func testDeletingAToolRemovesItAndItsRuns() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, store) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+
+        await state.deleteTool(appRef)
+
+        #expect(state.appTools.isEmpty)
+        #expect(store.load().config.tools.isEmpty)
+        #expect(state.toolRuns[appRef.id] == nil)
+    }
+
+    @Test func testToolPanesNeverShowAsAnOrphanProject() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        await tmux.script([[toolPane(state, ref: appRef, dead: false)]])
+        await state.refresh()
+        #expect(state.sections.map(\.id) == ["es"])
+    }
+
+    @Test func testRunsAreLoadedAgainAfterARelaunch() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, store) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+
+        let relaunched = AppState(tmux: FakeTmux(), store: store, shell: "/bin/zsh")
+        relaunched.load()
+        #expect(relaunched.toolRuns[appRef.id]?.count == 1)
+    }
+}

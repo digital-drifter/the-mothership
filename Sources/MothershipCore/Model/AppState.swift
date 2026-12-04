@@ -4,6 +4,12 @@ import Observation
 @MainActor @Observable
 public final class AppState {
     public private(set) var sections: [ProjectSection] = []
+    /// The tools that belong to the app as a whole.
+    public internal(set) var appTools: [ToolRow] = []
+    /// Each tool's runs, newest first, by `ToolRef.id`.
+    public internal(set) var toolRuns: [String: [ToolRun]] = [:]
+    /// The result items the user dismissed, by `ToolRef.id`.
+    public internal(set) var dismissedToolItems: [String: Set<String>] = [:]
     /// The stored projects and enabled agents, as last loaded.
     public private(set) var config = MothershipConfig.empty
     public var actionError: String?
@@ -11,15 +17,19 @@ public final class AppState {
     /// respawn-pane resets a pane without emitting output, so a view showing it must be re-seeded.
     @ObservationIgnored public var onRespawn: ((Set<String>) -> Void)?
 
-    @ObservationIgnored private let tmux: TmuxCommanding
-    @ObservationIgnored private let store: ProjectStore
-    @ObservationIgnored private let shell: String
+    @ObservationIgnored let tmux: TmuxCommanding
+    @ObservationIgnored let store: ProjectStore
+    @ObservationIgnored let shell: String
     @ObservationIgnored private let stopGracePeriod: Duration
     @ObservationIgnored private let signalProcessGroup: (Int32) -> Void
     @ObservationIgnored private let directoryExists: (String) -> Bool
     /// The clock that decides which agents count as busy.
-    @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private var panes: [PaneInfo] = []
+    @ObservationIgnored let now: () -> Date
+    @ObservationIgnored var panes: [PaneInfo] = []
+    /// Tool sessions whose result is being read, so overlapping refreshes read each only once.
+    @ObservationIgnored var collectingTools: Set<String> = []
+    /// Tools with a Run in flight, so a double click starts one run.
+    @ObservationIgnored var startingTools: Set<String> = []
     @ObservationIgnored private var respawns = RespawnTracker()
     /// False until the store has been loaded; until then every command would look like an orphan.
     @ObservationIgnored private var hasLoadedConfig = false
@@ -73,6 +83,7 @@ public final class AppState {
         hasLoadedConfig = true
         canSave = loaded.canSave
         if let warning = loaded.warning { actionError = warning }
+        loadToolRuns()
         rebuildSections()
     }
 
@@ -93,6 +104,7 @@ public final class AppState {
         let respawned = respawns.update(panes)
         if !respawned.isEmpty { onRespawn?(respawned) }
         await killDeadOrphanCommands(listed)
+        await collectTools(listed)
     }
 
     public func runAutostart() async -> Void {
@@ -320,7 +332,7 @@ public final class AppState {
         return known
     }
 
-    private func folderExists(_ project: ProjectConfig) -> Bool {
+    func folderExists(_ project: ProjectConfig) -> Bool {
         guard directoryExists(project.path) else {
             actionError = "Folder not found: \(project.path)"
             return false
@@ -338,7 +350,7 @@ public final class AppState {
         return directory
     }
 
-    private func report(_ error: Error) -> Void {
+    func report(_ error: Error) -> Void {
         if let tmuxError = error as? TmuxError {
             actionError = tmuxError.message.isEmpty ? "tmux failed (exit \(tmuxError.exitCode))" : tmuxError.message
         } else {
@@ -348,7 +360,7 @@ public final class AppState {
 
     /// Kills every session, carrying on past failures. Sessions that are already gone count as killed;
     /// the first other error is reported.
-    private func killSessions(_ sessions: [String]) async -> Void {
+    func killSessions(_ sessions: [String]) async -> Void {
         var firstError: Error?
         for session in sessions {
             do {
@@ -360,8 +372,12 @@ public final class AppState {
         if let firstError { report(firstError) }
     }
 
-    private func rebuildSections() -> Void {
-        sections = SidebarBuilder.build(config: config, panes: panes, now: Int(now().timeIntervalSince1970))
+    func rebuildSections() -> Void {
+        let counts = toolNewCounts()
+        sections = SidebarBuilder.build(
+            config: config, panes: panes, now: Int(now().timeIntervalSince1970), newCounts: counts)
+        let rows = SidebarBuilder.toolRows(scope: .app, tools: config.tools, panes: panes, newCounts: counts)
+        if rows != appTools { appTools = rows }
     }
 }
 
@@ -549,6 +565,7 @@ extension AppState {
         case .agent: shown = rendered ?? section.agents.map(\.id)
         case .command: shown = rendered ?? section.commands.map(\.id)
         case .terminal: shown = rendered ?? section.terminals.map(\.id)
+        case .tool: return
         }
         let moved = SidebarOrder.moving(shown, from: source, to: destination)
         guard moved != shown, let project = config.projects.first(where: { $0.slug == projectSlug }) else { return }
@@ -569,6 +586,7 @@ extension AppState {
             case .agent: config.projects[index].agentOrder = moved
             case .terminal: config.projects[index].terminalOrder = moved
             case .command: config.projects[index].commands = commands
+            case .tool: break
             }
         }
     }
@@ -593,7 +611,7 @@ extension AppState {
 
     /// Applies `change` to a copy of the config and saves it; the shown config only changes once the save worked.
     @discardableResult
-    private func commit(_ change: (inout MothershipConfig) -> Void) -> Bool {
+    func commit(_ change: (inout MothershipConfig) -> Void) -> Bool {
         guard canSave else {
             actionError = "Changes can't be saved until the unreadable projects.json is fixed or removed."
             return false
@@ -615,7 +633,7 @@ extension AppState {
         URL(fileURLWithPath: path).standardizedFileURL.path
     }
 
-    private static func trimmed(_ name: String) -> String {
+    static func trimmed(_ name: String) -> String {
         DisplayName.clean(name).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -4,6 +4,8 @@ public enum ItemKind: String, Sendable, CaseIterable {
     case command = "cmd"
     case agent = "agent"
     case terminal = "term"
+    /// One run of a tool: a background run, or a live session the tool opened.
+    case tool = "tool"
 }
 
 public enum SessionName {
