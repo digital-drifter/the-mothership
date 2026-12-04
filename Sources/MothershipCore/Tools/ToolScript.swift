@@ -18,7 +18,10 @@ public enum ToolScript {
         "required":["title","body"]}}},"required":["summary","items"]}
         """
 
-    public static func make(tool: ToolConfig, runDirectory: String, workingDirectory: String) -> String {
+    /// `claude` is the Claude Code command: its name, to be found on the login shell's PATH, or a full path.
+    public static func make(
+        tool: ToolConfig, runDirectory: String, workingDirectory: String, claude: String = "claude"
+    ) -> String {
         var flags: [String] = []
         if tool.mode == .background {
             // dontAsk: anything the tool's rules don't allow is refused, never asked about.
@@ -44,9 +47,9 @@ public enum ToolScript {
         case .background:
             let result = quote(runDirectory + "/" + resultFile)
             let errors = quote(runDirectory + "/" + errorFile)
-            lines.append("claude \(flags.joined(separator: " ")) < \(prompt) > \(result) 2> \(errors)")
+            lines.append("\(quote(claude)) \(flags.joined(separator: " ")) < \(prompt) > \(result) 2> \(errors)")
         case .session:
-            lines.append("exec claude \(flags.joined(separator: " ")) -- \"$(cat \(prompt))\"")
+            lines.append("exec \(quote(claude)) \(flags.joined(separator: " ")) -- \"$(cat \(prompt))\"")
         }
         return lines.joined(separator: "\n") + "\n"
     }

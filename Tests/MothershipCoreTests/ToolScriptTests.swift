@@ -20,7 +20,7 @@ struct ToolScriptTests {
         #expect(script.hasPrefix("#!/bin/sh\n"))
         #expect(script.contains("unset ANTHROPIC_API_KEY"))
         #expect(script.contains("cd '/work dir' || exit 97"))
-        #expect(script.contains("claude -p --output-format json --json-schema "))
+        #expect(script.contains("'claude' -p --output-format json --json-schema "))
         #expect(script.contains("--permission-mode dontAsk"))
         #expect(script.contains("--model 'haiku'"))
         #expect(script.contains("--max-turns 12"))
@@ -49,7 +49,7 @@ struct ToolScriptTests {
         #expect(!script.contains("--json-schema"))
         #expect(!script.contains("dontAsk"))
         #expect(script.contains("--allowedTools 'Bash(ls *)'"))
-        #expect(script.contains("exec claude"))
+        #expect(script.contains("exec 'claude' "))
         #expect(script.contains("-- \"$(cat '/r/prompt.txt')\""))
     }
 

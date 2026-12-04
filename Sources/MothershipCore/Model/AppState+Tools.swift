@@ -114,7 +114,8 @@ extension AppState {
             let prompt = ToolPrompt.build(
                 tool: tool, input: typed, lastRun: lastRun, now: started, connections: config.connections)
             try Data(prompt.utf8).write(to: folder.appendingPathComponent(ToolScript.promptFile))
-            let script = ToolScript.make(tool: tool, runDirectory: folder.path, workingDirectory: workingDirectory)
+            let script = ToolScript.make(
+                tool: tool, runDirectory: folder.path, workingDirectory: workingDirectory, claude: claudeCommand)
             try Data(script.utf8).write(to: folder.appendingPathComponent(ToolScript.scriptFile))
         } catch let error as ToolStartError {
             actionError = error.message

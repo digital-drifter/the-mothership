@@ -28,6 +28,8 @@ public final class AppState {
     @ObservationIgnored var panes: [PaneInfo] = []
     /// Tool sessions whose result is being read, so overlapping refreshes read each only once.
     @ObservationIgnored var collectingTools: Set<String> = []
+    /// The Claude Code command that tools run: a name for the login shell to find, or a full path.
+    @ObservationIgnored var claudeCommand = "claude"
     /// Tools with a Run in flight, so a double click starts one run.
     @ObservationIgnored var startingTools: Set<String> = []
     @ObservationIgnored private var respawns = RespawnTracker()
