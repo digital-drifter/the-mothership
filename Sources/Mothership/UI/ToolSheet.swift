@@ -64,13 +64,14 @@ struct ToolSheet: View {
             }
 
             HStack(alignment: .top, spacing: 12) {
-                field("May use without asking", note: "One Claude Code permission rule per line, such as "
-                    + "Bash(ls *) or mcp__claude_ai_Slack__slack_read_channel.") {
+                field("May use without asking", presets: ToolPermissions.allowPresets, into: $allow,
+                      note: "One rule per line. Reading inside the tool's folder is always allowed; list what else it "
+                        + "needs. After a run, its view offers a button for each call that was refused.") {
                     editor($allow, height: 70, monospaced: true)
                 }
-                field("Must never use", note: mode == .background
-                    ? "Refused whatever else allows it. A background run can use only what is on the left, plus anything "
-                        + "you have allowed for all of Claude Code in your own settings."
+                field("Must never use", presets: ToolPermissions.denyPresets, into: $deny, note: mode == .background
+                    ? "Refused whatever else allows it, including rules you have allowed for all of Claude Code "
+                        + "in your own settings."
                     : "Refused even if you'd otherwise be asked.") {
                     editor($deny, height: 70, monospaced: true)
                 }
@@ -112,9 +113,29 @@ struct ToolSheet: View {
         Self.models.contains { $0.0 == model } ? Self.models : Self.models + [(model, model)]
     }
 
-    private func field<Content: View>(_ title: String, note: String, @ViewBuilder content: () -> Content) -> some View {
+    /// `presets` adds a menu of common rule sets that append their rules to `rules`.
+    private func field<Content: View>(
+        _ title: String, presets: [RulePreset] = [], into rules: Binding<String>? = nil, note: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.callout.weight(.medium))
+            HStack {
+                Text(title).font(.callout.weight(.medium))
+                Spacer()
+                if let rules, !presets.isEmpty {
+                    Menu("Add") {
+                        ForEach(presets) { preset in
+                            Button(preset.name) {
+                                rules.wrappedValue = ToolPermissions.adding(preset.rules, to: Self.rules(rules.wrappedValue))
+                                    .joined(separator: "\n")
+                            }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("Add common rules to \(title)")
+                }
+            }
             content()
             Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

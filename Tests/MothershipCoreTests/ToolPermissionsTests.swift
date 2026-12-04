@@ -1,0 +1,51 @@
+import Foundation
+import Testing
+@testable import MothershipCore
+
+struct ToolPermissionsTests {
+    @Test func testFindsTheProgramsInAShellCommand() -> Void {
+        #expect(ToolPermissions.programs(in: "ls -la") == ["ls"])
+        #expect(ToolPermissions.programs(in: "grep -E '^(DB_|SSH)' .env | sed -E 's/x/y/' ; ls ~/.ssh | head -30")
+            == ["grep", "sed", "ls", "head"])
+        #expect(ToolPermissions.programs(in: "cd /tmp && FOO=1 /usr/bin/env python3 x.py || echo no") == ["cd", "env", "echo"])
+        #expect(ToolPermissions.programs(in: "echo 'a | b; c' | wc -l") == ["echo", "wc"])
+        #expect(ToolPermissions.programs(in: "  ") == [])
+    }
+
+    @Test func testSuggestsARulePerRefusedCall() -> Void {
+        let suggestions = ToolPermissions.suggestions(
+            denials: [
+                "Bash: ps aux | grep ssh", "mcp__claude_ai_Slack__slack_search_channels",
+                "mcp__claude_ai_Slack__slack_search_channels", "Read: /etc/hosts", "Bash: grep x y",
+            ], allowed: [])
+        #expect(suggestions.map(\.rule) == [
+            "Bash(ps *)", "Bash(grep *)", "mcp__claude_ai_Slack__slack_search_channels", "Read(//etc/hosts)",
+        ])
+        #expect(suggestions.map(\.label) == [
+            "Run ps", "Run grep", "Slack: slack search channels", "Read /etc/hosts",
+        ])
+    }
+
+    @Test func testLeavesOutWhatIsAlreadyAllowed() -> Void {
+        let suggestions = ToolPermissions.suggestions(
+            denials: ["Bash: ls ~ | head", "mcp__claude_ai_Slack__slack_read_channel", "mcp__x__y"],
+            allowed: ["Bash(ls *)", "mcp__claude_ai_Slack__slack_read_*", "Bash(head:*)"])
+        #expect(suggestions.map(\.rule) == ["mcp__x__y"])
+    }
+
+    @Test func testPresetsHaveNamesAndRules() -> Void {
+        #expect(!ToolPermissions.allowPresets.isEmpty && !ToolPermissions.denyPresets.isEmpty)
+        for preset in ToolPermissions.allowPresets + ToolPermissions.denyPresets {
+            #expect(!preset.name.isEmpty)
+            #expect(!preset.rules.isEmpty)
+        }
+        let slackRead = ToolPermissions.allowPresets.first { $0.name.contains("Slack") }
+        #expect(slackRead?.rules.contains("mcp__claude_ai_Slack__slack_read_*") == true)
+        // Reading Slack must never bring a way to post with it.
+        #expect(slackRead?.rules.contains { $0.contains("send") || $0.contains("create") } == false)
+    }
+
+    @Test func testAddingRulesKeepsOrderAndSkipsRepeats() -> Void {
+        #expect(ToolPermissions.adding(["b", "c", "a"], to: ["a", "b"]) == ["a", "b", "c"])
+    }
+}

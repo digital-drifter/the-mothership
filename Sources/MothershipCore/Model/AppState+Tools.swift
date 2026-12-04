@@ -61,6 +61,13 @@ extension AppState {
         return ToolRef(scope: scope, slug: saved.slug)
     }
 
+    /// Adds rules to what the tool may use without asking.
+    public func allow(_ rules: [String], in ref: ToolRef) -> Void {
+        guard var tool = config.tool(ref.slug, in: ref.scope) else { return }
+        tool.allow = ToolPermissions.adding(rules, to: tool.allow)
+        saveTool(tool, scope: ref.scope)
+    }
+
     /// Removes the tool, ends its sessions and deletes its runs.
     public func deleteTool(_ ref: ToolRef) async -> Void {
         guard commit({ config in

@@ -52,6 +52,14 @@ struct AppStateToolsTests {
         #expect(state.config.tools[0].slug == "triage")
     }
 
+    @Test func testAllowingRulesAddsThemToTheTool() throws -> Void {
+        let (state, store) = try makeState(tmux: FakeTmux())
+        state.saveTool(tool(), scope: .app)
+        state.allow(["mcp__x__y", "Bash(ls *)"], in: appRef)
+        #expect(state.config.tools[0].allow == ["Bash(ls *)", "mcp__x__y"])
+        #expect(store.load().config.tools[0].allow == ["Bash(ls *)", "mcp__x__y"])
+    }
+
     @Test func testAToolNeedsANameAndInstructions() throws -> Void {
         let (state, _) = try makeState(tmux: FakeTmux())
         #expect(state.validateTool(name: "  ", instructions: "x") == "Name can't be empty.")

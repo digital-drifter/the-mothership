@@ -32,9 +32,10 @@ struct ToolResultTests {
         let outcome = parse("""
             {"subtype":"success","is_error":false,"structured_output":{"summary":"s","items":[]},
              "permission_denials":[{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}},
+                                   {"tool_name":"Read","tool_input":{"file_path":"/etc/hosts"}},
                                    {"tool_name":"mcp__claude_ai_Slack__slack_send_message","tool_input":{}}]}
             """)
-        #expect(outcome.denials == ["Bash: rm -rf /", "mcp__claude_ai_Slack__slack_send_message"])
+        #expect(outcome.denials == ["Bash: rm -rf /", "Read: /etc/hosts", "mcp__claude_ai_Slack__slack_send_message"])
     }
 
     @Test func testAnErrorResultIsAFailure() -> Void {

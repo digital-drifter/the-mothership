@@ -22,6 +22,7 @@ struct ToolDetailView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    refusals
                     results
                     if row.mode == .background, !runs.isEmpty { earlierRuns }
                 }
@@ -74,6 +75,54 @@ struct ToolDetailView: View {
             .font(.callout)
         } else {
             Text("Not run yet.").foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Refused calls
+
+    /// What the last run was refused, each with a button that allows it from now on.
+    @ViewBuilder
+    private var refusals: some View {
+        if row.mode == .background, let last = runs.first(where: { $0.finishedAt != nil }), !last.denials.isEmpty {
+            let suggestions = ToolPermissions.suggestions(denials: last.denials, allowed: tool?.allow ?? [])
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label(
+                        "The last run was refused \(last.denials.count) call\(last.denials.count == 1 ? "" : "s")",
+                        systemImage: "hand.raised")
+                        .font(.headline)
+                    Spacer()
+                    if suggestions.count > 1 {
+                        Button("Allow All") { state.allow(suggestions.map(\.rule), in: ref) }
+                    }
+                }
+                if suggestions.isEmpty {
+                    Text("Everything it asked for is allowed now. Run it again.").foregroundStyle(.secondary)
+                } else {
+                    Text("A tool can read inside its own folder. Anything else it uses has to be allowed: allow what this tool should be able to do, then run it again.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(suggestions) { suggestion in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(suggestion.label)
+                                Text(suggestion.rule)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                            Spacer()
+                            Button("Allow") { state.allow([suggestion.rule], in: ref) }
+                                .controlSize(.small)
+                                .accessibilityLabel("Allow \(suggestion.label)")
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.35)))
         }
     }
 

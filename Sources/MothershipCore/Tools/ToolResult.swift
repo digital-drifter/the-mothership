@@ -94,8 +94,10 @@ public enum ToolResult {
     private static func denials(in object: [String: Any]) -> [String] {
         (object["permission_denials"] as? [Any] ?? []).compactMap { value -> String? in
             guard let denial = value as? [String: Any], let tool = denial["tool_name"] as? String else { return nil }
-            let command = (denial["tool_input"] as? [String: Any])?["command"] as? String
-            return command.map { "\(tool): \($0)" } ?? tool
+            // What was attempted, where the call has one obvious subject: a command line or a file.
+            let input = denial["tool_input"] as? [String: Any]
+            let subject = input?["command"] as? String ?? input?["file_path"] as? String
+            return subject.map { "\(tool): \($0)" } ?? tool
         }
     }
 
