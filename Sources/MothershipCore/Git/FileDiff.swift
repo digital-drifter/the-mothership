@@ -24,7 +24,16 @@ public struct FileDiff: Identifiable, Equatable, Sendable {
     public var added: Int
     public var removed: Int
 
-    public var id: String { path }
+    /// The path and the kind of change: one path can be listed twice, for example deleted from the index
+    /// and still on disk as a new file.
+    public var id: String {
+        switch change {
+        case .added: "added:\(path)"
+        case .deleted: "deleted:\(path)"
+        case .modified: "modified:\(path)"
+        case .renamed: "renamed:\(path)"
+        }
+    }
 
     public init(path: String, change: Change, content: Content, added: Int, removed: Int) {
         self.path = path

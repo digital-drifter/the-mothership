@@ -164,6 +164,14 @@ struct DiffParserTests {
         #expect(DiffParser.parse(output).map(\.path) == ["café \"x\".txt"])
     }
 
+    @Test func testParsesAQuotedPathWithSpaces() -> Void {
+        // A path with a space and a quote is quoted and still gets the tab git puts after spaces.
+        let output = "diff --git \"a/my dir/caf\\303\\251 \\\"q\\\".txt\" \"b/my dir/caf\\303\\251 \\\"q\\\".txt\"\n"
+            + "index 1..2 100644\n--- \"a/my dir/caf\\303\\251 \\\"q\\\".txt\"\t\n+++ \"b/my dir/caf\\303\\251 \\\"q\\\".txt\"\t\n"
+            + "@@ -1 +1 @@\n-a\n+b\n"
+        #expect(DiffParser.parse(output).map(\.path) == ["my dir/café \"q\".txt"])
+    }
+
     @Test func testParsesAQuotedPathWithoutHunks() -> Void {
         let output = """
             diff --git "a/caf\\303\\251.sh" "b/caf\\303\\251.sh"

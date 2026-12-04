@@ -71,6 +71,8 @@ public struct GitChanges: Sendable {
                 // a change of the commit it points at is shown.
                 "--ignore-submodules=dirty", "--submodule=short",
                 "--find-renames", "--unified=3", "--relative", "--src-prefix=a/", "--dst-prefix=b/",
+                // Ends the revisions, so a file that happens to be called HEAD is not mistaken for one.
+                "--",
             ], in: path)
         if let stopped = Self.stopped(diff) { return stopped }
         guard diff.exitCode == 0 else { return Self.failure(diff) }

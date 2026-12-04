@@ -352,6 +352,26 @@ struct GitChangesTests {
         #expect(files(await changes().load(path: repo.path)).map(\.path) == ["sub"])
     }
 
+    @Test func testAFileNamedLikeARevisionDoesNotConfuseGit() async throws -> Void {
+        let repo = try TestRepo()
+        try repo.write("HEAD", "a\n")
+        repo.commitAll()
+        try repo.write("HEAD", "b\n")
+        #expect(files(await changes().load(path: repo.path)).map(\.path) == ["HEAD"])
+    }
+
+    @Test func testAPathListedTwiceHasTwoDifferentIDs() async throws -> Void {
+        let repo = try TestRepo()
+        try repo.write("a.txt", "a\n")
+        repo.commitAll()
+        // Out of the index but still on disk: deleted for the diff, and a new untracked file.
+        repo.git("rm", "-q", "--cached", "a.txt")
+
+        let found = files(await changes().load(path: repo.path))
+        #expect(found.map(\.path) == ["a.txt", "a.txt"])
+        #expect(Set(found.map(\.id)).count == 2)
+    }
+
     @Test func testUserDiffConfigDoesNotChangeTheOutput() async throws -> Void {
         let repo = try TestRepo()
         try repo.write("a.txt", "a\n")

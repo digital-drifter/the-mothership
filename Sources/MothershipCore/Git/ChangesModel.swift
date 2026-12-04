@@ -25,7 +25,7 @@ public final class ChangesModel {
     public private(set) var projectSlug: String?
     public private(set) var projectName = ""
     public private(set) var content = ChangesContent.loading
-    /// Paths of the files whose diff is folded away.
+    /// IDs of the files whose diff is folded away.
     public private(set) var collapsed: Set<String> = []
 
     /// Nil when git was not found.
@@ -98,12 +98,12 @@ public final class ChangesModel {
         }
     }
 
-    public func isCollapsed(_ path: String) -> Bool {
-        collapsed.contains(path)
+    public func isCollapsed(_ id: String) -> Bool {
+        collapsed.contains(id)
     }
 
-    public func toggleCollapsed(_ path: String) -> Void {
-        if collapsed.contains(path) { collapsed.remove(path) } else { collapsed.insert(path) }
+    public func toggleCollapsed(_ id: String) -> Void {
+        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
     }
 
     private func reset() -> Void {

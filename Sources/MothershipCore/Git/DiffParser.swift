@@ -217,8 +217,9 @@ private struct FileBuilder {
     /// The path in a `--- a/x` or `+++ b/x` line; nil for `/dev/null`.
     private static func path(inFileLine text: Substring) -> String? {
         var path: String
-        if text.hasPrefix("\"") {
-            path = DiffParser.unquote(String(text))
+        if text.hasPrefix("\""), let end = text.lastIndex(of: "\""), end > text.startIndex {
+            // Quoted; a tab may still follow the closing quote when the path has spaces.
+            path = DiffParser.unquote(String(text[...end]))
         } else {
             // Git puts a tab after a path that contains spaces.
             path = String(text.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")

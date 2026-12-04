@@ -35,6 +35,24 @@ private func drainMainQueue() async throws -> Void {
 }
 
 @Suite @MainActor struct PaneTerminalViewTests {
+    @Test func testFocusFirstGivesTheKeyboardToTheTerminalInAWindow() -> Void {
+        let (view, _) = makeView()
+        let other = NSTextField(frame: NSRect(x: 0, y: 200, width: 100, height: 20))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 240))
+        let wrapper = NSView(frame: container.bounds)
+        wrapper.addSubview(view)
+        container.addSubview(other)
+        container.addSubview(wrapper)
+        let window = NSWindow(contentRect: container.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = container
+        window.makeFirstResponder(other)
+        #expect(window.firstResponder !== view)
+
+        PaneTerminalView.focusFirst(in: window)
+
+        #expect(window.firstResponder === view)
+    }
+
     @Test func testQueriesInPaneOutputAreNotAnsweredAgain() async throws -> Void {
         let (view, recorder) = makeView()
         // DSR cursor position, DA1, DA2 and a DSR status query: tmux has already answered all of them.

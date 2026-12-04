@@ -42,7 +42,7 @@ struct ChangesPanel: View {
         .focusEffectDisabled()
         .focused($hasFocus)
         .simultaneousGesture(TapGesture().onEnded { hasFocus = true })
-        .onExitCommand { model.close() }
+        .onExitCommand { closeAndReturnFocus() }
         .task(id: model.projectSlug) {
             await model.refresh()
             while !Task.isCancelled {
@@ -55,6 +55,15 @@ struct ChangesPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Changes in \(model.projectName)")
+    }
+
+    /// Closing from inside the panel (its button, or Escape) means the panel had the keyboard; it goes
+    /// back to the terminal, or typing would reach nothing until the next click.
+    private func closeAndReturnFocus() -> Void {
+        let window = NSApp.keyWindow
+        model.close()
+        // After SwiftUI has taken the panel out of the window.
+        DispatchQueue.main.async { PaneTerminalView.focusFirst(in: window) }
     }
 
     // MARK: - Header
@@ -74,7 +83,7 @@ struct ChangesPanel: View {
                 .help("Refresh")
                 .accessibilityLabel("Refresh")
                 Button {
-                    model.close()
+                    closeAndReturnFocus()
                 } label: {
                     Image(systemName: "xmark")
                 }
@@ -140,12 +149,12 @@ struct ChangesPanel: View {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 ForEach(set.files) { file in
                     Section {
-                        if !model.isCollapsed(file.path) {
+                        if !model.isCollapsed(file.id) {
                             FileBody(file: file, minWidth: width)
                         }
                     } header: {
-                        FileHeader(file: file, isCollapsed: model.isCollapsed(file.path)) {
-                            model.toggleCollapsed(file.path)
+                        FileHeader(file: file, isCollapsed: model.isCollapsed(file.id)) {
+                            model.toggleCollapsed(file.id)
                         }
                     }
                 }

@@ -42,6 +42,20 @@ final class PaneTerminalView: TerminalView {
         if newSize.width > 0, newSize.height > 0 { onSized?() }
     }
 
+    /// Gives the keyboard back to the terminal shown in `window`, if there is one.
+    static func focusFirst(in window: NSWindow?) -> Void {
+        guard let window, let terminal = window.contentView.flatMap(firstTerminal(in:)) else { return }
+        window.makeFirstResponder(terminal)
+    }
+
+    private static func firstTerminal(in view: NSView) -> PaneTerminalView? {
+        if let terminal = view as? PaneTerminalView { return terminal }
+        for subview in view.subviews {
+            if let terminal = firstTerminal(in: subview) { return terminal }
+        }
+        return nil
+    }
+
     private var keyObserver: NSObjectProtocol?
 
     override func viewDidMoveToWindow() -> Void {
