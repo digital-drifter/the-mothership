@@ -57,6 +57,18 @@ Click the **±** icon next to a project's name. A panel slides in from the right
 
 The panel only reads. It never stages, reverts or commits, and it does not run programs that a repository's own git config names. A submodule shows when the commit it points at changes, not for edits inside it. Very large files and binary files are listed without their contents.
 
+### Tools
+
+A tool is a saved set of written instructions that [Claude Code](https://claude.com/claude-code) carries out for you. Click **+** next to **Tools** at the top of the sidebar for a tool that belongs to the app as a whole, or next to a project's **Tools** for one that runs in that project's folder.
+
+- **Instructions:** plain English, for example "Review the current branch against main and list what looks risky, with the command to run each relevant test." `{{input}}` is replaced by a line you type when you run the tool (tick **Ask me for a line of input first**), `{{last_run}}` by the time of the last successful run, and `{{now}}` by the current time.
+- **When run:** a tool either works in the background and leaves a result, or opens a live Claude Code session in the sidebar that you can steer.
+- **Results:** a background run leaves items in the tool's view, each with what it found, an optional drafted reply and any commands it proposes, all with **Copy** buttons. Dismiss an item when you've dealt with it. The count on the tool's row is what is still waiting.
+- **What it may do:** a background run can use only what you list under **May use without asking**, one Claude Code permission rule per line (such as `Bash(ls *)` or the name of a connector's tool). Everything else is refused, and refused calls are shown with the run. **Must never use** is refused whatever else allows it.
+- **Cost:** each run shows what it cost. Pick the model per tool; Haiku is the cheapest, and you can set a spending limit per run.
+
+Tools propose; they don't act. A tool is told never to change anything itself, and the commands it suggests are text for you to copy and run. Tools need Claude Code installed and signed in.
+
 Quitting with ⌘Q leaves everything running; it is all there again the next time you open the app. Use ⌥⌘Q to stop everything and quit.
 
 ## Shortcuts

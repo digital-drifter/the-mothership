@@ -53,7 +53,7 @@ private struct MainView: View {
             SidebarView(state: state, changes: changes, navigation: navigation)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         } detail: {
-            DetailView(item: selected?.item, section: selected?.section, state: state, navigation: navigation, terminals: terminals)
+            detail
                 // Overlays, so a banner coming or going never resizes the terminal (SIGWINCH, and a
                 // reconnect must seed the view at the size tmux captured).
                 .overlay(alignment: .top) {
@@ -89,11 +89,37 @@ private struct MainView: View {
 
     private static let changesProjectKey = "changesProject"
 
+    @ViewBuilder
+    private var detail: some View {
+        if let tool = selectedTool {
+            ToolDetailView(row: tool.row, subtitle: tool.subtitle, state: state, navigation: navigation)
+        } else {
+            DetailView(item: selected?.item, section: selected?.section, state: state, navigation: navigation, terminals: terminals)
+        }
+    }
+
+    /// The tool whose row is selected, with what to show under its name.
+    private var selectedTool: (row: ToolRow, subtitle: String)? {
+        guard let selection = navigation.selection, selection.hasPrefix("tool:") else { return nil }
+        if let row = state.appTools.first(where: { $0.id == selection }) { return (row, "Tools") }
+        for section in state.sections {
+            if let row = section.tools.first(where: { $0.id == selection }) { return (row, section.name) }
+        }
+        return nil
+    }
+
     private var selected: (item: SidebarItem, section: ProjectSection)? {
         for section in state.sections {
-            if let item = (section.agents + section.commands + section.terminals).first(where: { $0.id == navigation.selection }) {
+            let sessions = section.agents + section.commands + section.terminals + section.tools.flatMap(\.sessions)
+            if let item = sessions.first(where: { $0.id == navigation.selection }) {
                 return (item, section)
             }
+        }
+        // A session opened by an app-wide tool belongs to no project; it is shown under "Tools".
+        if let item = state.appTools.flatMap(\.sessions).first(where: { $0.id == navigation.selection }) {
+            let tools = ProjectSection(
+                id: ToolScope.appProjectID, name: "Tools", path: nil, isOrphan: false, agents: [], commands: [], terminals: [])
+            return (item, tools)
         }
         return nil
     }

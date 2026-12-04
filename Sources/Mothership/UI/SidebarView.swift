@@ -15,11 +15,21 @@ struct SidebarView: View {
     @State private var removing: ProjectSection?
     @State private var sheet: Sheet?
     @State private var deletingCommand: CommandDeletion?
+    @State private var deletingTool: ToolRow?
     @State private var namingAgent: NewAgent?
     @State private var agentNameDraft = ""
 
     var body: some View {
         List(selection: $navigation.selection) {
+            Section {
+                toolRows(state.appTools)
+            } header: {
+                HStack {
+                    Text("Tools").frame(maxWidth: .infinity, alignment: .leading)
+                    newToolButton(.app)
+                }
+            }
+            .collapsible(false)
             ForEach(state.sections) { section in
                 // Not `Section(isExpanded:)`: its arrow only shows while the pointer is over the header.
                 // The header draws its own, so it is always there next to the changes icon.
@@ -79,7 +89,18 @@ struct SidebarView: View {
                 CommandSheet(state: state, projectSlug: slug, projectPath: projectPath(of: slug), editing: editing) { _ in }
             case .customAgent(let slug):
                 CustomAgentSheet(state: state, projectSlug: slug) { navigation.selection = $0 }
+            case .tool(let scope, let editing):
+                ToolSheet(state: state, scope: scope, editing: editing) { navigation.selection = $0.id }
             }
+        }
+        .confirmationDialog(
+            "Delete \u{201C}\(deletingTool?.name ?? "")\u{201D}?", isPresented: isPresented($deletingTool),
+            presenting: deletingTool
+        ) { row in
+            Button("Delete", role: .destructive) { delete(row) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its results and runs are deleted too.")
         }
         .confirmationDialog(
             "Delete \u{201C}\(deletingCommand?.item.displayName ?? "")\u{201D}?", isPresented: isPresented($deletingCommand),
@@ -145,6 +166,94 @@ struct SidebarView: View {
                 row(item, in: section).contextMenu { sessionMenu(item) }
             }
             .onMove(perform: mover(.terminal, in: section))
+        }
+        if !section.isOrphan {
+            GroupHeader(title: "Tools") { newToolButton(.project(section.id)) }
+            toolRows(section.tools)
+        }
+    }
+
+    // MARK: - Tools
+
+    /// A row per tool, each followed by the live sessions it has open.
+    @ViewBuilder
+    private func toolRows(_ rows: [ToolRow]) -> some View {
+        ForEach(rows) { tool in
+            HStack(spacing: 4) {
+                Label {
+                    Text(tool.name)
+                } icon: {
+                    if tool.isRunning && tool.mode == .background {
+                        ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: 12, height: 12)
+                    } else {
+                        Image(systemName: "wand.and.stars").imageScale(.small).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityValue(tool.isRunning ? "Working" : "")
+                Spacer(minLength: 0)
+                if tool.newCount > 0 {
+                    Text("\(tool.newCount)")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.tint, in: Capsule())
+                        .foregroundStyle(.white)
+                        .accessibilityLabel("\(tool.newCount) waiting")
+                }
+                ToolRunButton(
+                    row: tool, inputLabel: state.config.tool(tool.ref.slug, in: tool.ref.scope)?.inputLabel,
+                    state: state, navigation: navigation, style: .icon)
+            }
+            .tag(Optional(tool.id))
+            .contextMenu { toolMenu(tool) }
+            ForEach(tool.sessions) { session in
+                Label {
+                    Text(session.displayName)
+                } icon: {
+                    StatusDot(status: session.status)
+                }
+                .accessibilityValue(StatusDot.accessibilityText(for: session.status))
+                .padding(.leading, 14)
+                .tag(Optional(session.id))
+                .contextMenu {
+                    Button("Close") { confirmIfRunning(Ending(item: session, action: .close)) }
+                }
+            }
+        }
+    }
+
+    private func newToolButton(_ scope: ToolScope) -> some View {
+        Button {
+            sheet = .tool(scope: scope, editing: nil)
+        } label: {
+            Image(systemName: "plus")
+        }
+        .buttonStyle(.borderless)
+        .help("New tool")
+        .accessibilityLabel("New tool")
+    }
+
+    @ViewBuilder
+    private func toolMenu(_ tool: ToolRow) -> some View {
+        Button("Edit\u{2026}") {
+            sheet = .tool(scope: tool.ref.scope, editing: state.config.tool(tool.ref.slug, in: tool.ref.scope))
+        }
+        Button("Duplicate") {
+            guard var copy = state.config.tool(tool.ref.slug, in: tool.ref.scope) else { return }
+            copy.slug = ""
+            copy.name += " copy"
+            if let ref = state.saveTool(copy, scope: tool.ref.scope) { navigation.selection = ref.id }
+        }
+        Divider()
+        Button("Delete\u{2026}") { deletingTool = tool }
+    }
+
+    private func delete(_ tool: ToolRow) -> Void {
+        let owned = Set([tool.id] + tool.sessions.map(\.id))
+        Task {
+            await state.deleteTool(tool.ref)
+            if let selection = navigation.selection, owned.contains(selection) { navigation.selection = nil }
         }
     }
 
@@ -429,12 +538,14 @@ private enum Sheet: Identifiable {
     case newCommand(projectSlug: String)
     case editCommand(projectSlug: String, editing: CommandSheet.Editing)
     case customAgent(projectSlug: String)
+    case tool(scope: ToolScope, editing: ToolConfig?)
 
     var id: String {
         switch self {
         case .newCommand(let slug): "new-command-\(slug)"
         case .editCommand(let slug, let editing): "edit-command-\(slug)-\(editing.slug)"
         case .customAgent(let slug): "custom-agent-\(slug)"
+        case .tool(let scope, let editing): "tool-\(scope.projectID)-\(editing?.slug ?? "")"
         }
     }
 }

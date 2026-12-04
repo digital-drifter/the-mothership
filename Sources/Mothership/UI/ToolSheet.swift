@@ -1,0 +1,166 @@
+import MothershipCore
+import SwiftUI
+
+/// Adds a tool, or edits an existing one (prefilled).
+struct ToolSheet: View {
+    let state: AppState
+    let scope: ToolScope
+    /// The tool being edited. Nil means a new tool.
+    let editing: ToolConfig?
+    /// Called with the tool after a successful save.
+    let onSaved: (ToolRef) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var instructions: String
+    @State private var mode: ToolConfig.Mode
+    @State private var asksForInput: Bool
+    @State private var inputLabel: String
+    @State private var allow: String
+    @State private var deny: String
+    @State private var model: String
+    @State private var maxTurns: Int
+    @State private var budget: String
+    @State private var problem: String?
+
+    /// What the model menu offers; a tool saved with another model keeps it as an extra entry.
+    private static let models = [("haiku", "Haiku (cheapest)"), ("sonnet", "Sonnet"), ("opus", "Opus"), ("", "Claude Code's default")]
+
+    init(state: AppState, scope: ToolScope, editing: ToolConfig?, onSaved: @escaping (ToolRef) -> Void) {
+        self.state = state
+        self.scope = scope
+        self.editing = editing
+        self.onSaved = onSaved
+        let tool = editing ?? ToolConfig(slug: "", name: "", instructions: "")
+        _name = State(initialValue: tool.name)
+        _instructions = State(initialValue: tool.instructions)
+        _mode = State(initialValue: tool.mode)
+        _asksForInput = State(initialValue: tool.inputLabel != nil)
+        _inputLabel = State(initialValue: tool.inputLabel ?? "")
+        _allow = State(initialValue: tool.allow.joined(separator: "\n"))
+        _deny = State(initialValue: tool.deny.joined(separator: "\n"))
+        _model = State(initialValue: tool.model)
+        _maxTurns = State(initialValue: tool.maxTurns)
+        _budget = State(initialValue: tool.maxBudgetUSD.map { String($0) } ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(editing == nil ? "New Tool" : "Edit Tool").font(.headline)
+            TextField("Name", text: $name)
+
+            field("Instructions", note: "What Claude Code should do. {{input}} is what you type when running it, "
+                + "{{last_run}} the time of the last successful run, {{now}} the current time.") {
+                editor($instructions, height: 150, monospaced: false)
+            }
+
+            Picker("When run", selection: $mode) {
+                Text("Works in the background and leaves a result").tag(ToolConfig.Mode.background)
+                Text("Opens a live Claude Code session").tag(ToolConfig.Mode.session)
+            }
+            Toggle("Ask me for a line of input first", isOn: $asksForInput)
+            if asksForInput {
+                TextField("Ask for", text: $inputLabel, prompt: Text("Order number"))
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                field("May use without asking", note: "One Claude Code permission rule per line, such as "
+                    + "Bash(ls *) or mcp__claude_ai_Slack__slack_read_channel.") {
+                    editor($allow, height: 70, monospaced: true)
+                }
+                field("Must never use", note: mode == .background
+                    ? "Refused even if something else allows it. A background run is refused everything not listed on the left."
+                    : "Refused even if you'd otherwise be asked.") {
+                    editor($deny, height: 70, monospaced: true)
+                }
+            }
+
+            HStack(spacing: 16) {
+                Picker("Model", selection: $model) {
+                    ForEach(modelChoices, id: \.0) { value, label in Text(label).tag(value) }
+                }
+                .frame(maxWidth: 260)
+                if mode == .background {
+                    Stepper("Up to \(maxTurns) steps", value: $maxTurns, in: 1...200)
+                    HStack(spacing: 6) {
+                        Text("Stop above $")
+                        TextField("Spending limit in dollars", text: $budget, prompt: Text("no limit"))
+                            .labelsHidden()
+                            .frame(width: 80)
+                    }
+                    .help("Ends a run once it has cost more than this many dollars. Leave blank for no limit.")
+                }
+            }
+
+            if let problem {
+                Text(problem).font(.callout).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") { save() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 620)
+    }
+
+    private var modelChoices: [(String, String)] {
+        Self.models.contains { $0.0 == model } ? Self.models : Self.models + [(model, model)]
+    }
+
+    private func field<Content: View>(_ title: String, note: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout.weight(.medium))
+            content()
+            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func editor(_ text: Binding<String>, height: CGFloat, monospaced: Bool) -> some View {
+        TextEditor(text: text)
+            .font(monospaced ? .system(size: 12, design: .monospaced) : .body)
+            .frame(height: height)
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+    }
+
+    private static func rules(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    private func save() -> Void {
+        if let message = state.validateTool(name: name, instructions: instructions) {
+            problem = message
+            return
+        }
+        let limit = budget.trimmingCharacters(in: .whitespaces)
+        if !limit.isEmpty, (Double(limit) ?? 0) <= 0 {
+            problem = "The spending limit must be a number above zero, or blank."
+            return
+        }
+        var tool = editing ?? ToolConfig(slug: "", name: name, instructions: instructions)
+        tool.name = name
+        tool.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        tool.mode = mode
+        let label = inputLabel.trimmingCharacters(in: .whitespaces)
+        tool.inputLabel = asksForInput ? (label.isEmpty ? "Input" : label) : nil
+        tool.allow = Self.rules(allow)
+        tool.deny = Self.rules(deny)
+        tool.model = model
+        tool.maxTurns = maxTurns
+        tool.maxBudgetUSD = limit.isEmpty ? nil : Double(limit)
+        guard let ref = state.saveTool(tool, scope: scope) else {
+            problem = state.actionError
+            state.actionError = nil
+            return
+        }
+        onSaved(ref)
+        dismiss()
+    }
+}

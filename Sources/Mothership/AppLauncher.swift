@@ -110,7 +110,12 @@ final class AppLauncher {
 
     /// Drops terminal sessions whose items are no longer in the sidebar.
     private static func prune(_ terminals: TerminalSessionCache, to state: AppState) -> Void {
-        let names = state.sections.flatMap { $0.agents + $0.commands + $0.terminals }.map(\.id)
+        var items: [SidebarItem] = state.appTools.flatMap(\.sessions)
+        for section in state.sections {
+            items += section.agents + section.commands + section.terminals
+            items += section.tools.flatMap(\.sessions)
+        }
+        let names = items.map(\.id)
         terminals.prune(keeping: Set(names))
     }
 }
