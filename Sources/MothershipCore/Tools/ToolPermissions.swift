@@ -6,6 +6,10 @@ public struct RuleSuggestion: Identifiable, Equatable, Sendable {
     public var rule: String
     /// What it allows, in plain words.
     public var label: String
+    /// The refused call it came from, as the run attempted it.
+    public var attempt: String
+    /// Set when the rule allows far more than it looks like.
+    public var caution: String?
 
     public var id: String { rule }
 }
@@ -41,6 +45,29 @@ public enum ToolPermissions {
         RulePreset(name: "Changing files", rules: ["Edit", "Write", "NotebookEdit"]),
     ]
 
+    /// Programs that run whatever they are given, so a rule for one of them allows almost anything.
+    static let wrappers: Set<String> = [
+        "sh", "bash", "zsh", "dash", "ksh", "fish", "env", "sudo", "doas", "xargs", "nohup", "time", "timeout",
+        "watch", "eval", "exec", "command", "nice", "find", "awk", "python", "python3", "perl", "ruby", "node",
+        "php", "osascript", "ssh",
+    ]
+
+    /// The rules of the suggestions that are safe to allow in one go: the ones without a caution.
+    public static func safeRules(in suggestions: [RuleSuggestion]) -> [String] {
+        suggestions.filter { $0.caution == nil }.map(\.rule)
+    }
+
+    /// True when the text is one well-formed rule and cannot be read as several: no comma or line break,
+    /// and at most one pair of brackets, closing at the end. Suggestions are built from what a run
+    /// attempted, which is shaped by what it read, so they are checked before they are stored.
+    public static func isSingleRule(_ rule: String) -> Bool {
+        guard !rule.isEmpty, !rule.contains(","), !rule.contains(where: { $0.isNewline }) else { return false }
+        let opens = rule.filter { $0 == "(" }.count
+        let closes = rule.filter { $0 == ")" }.count
+        guard opens == closes, opens <= 1 else { return false }
+        return opens == 0 || (rule.hasSuffix(")") && !rule.hasPrefix("("))
+    }
+
     /// `rules` appended to `existing`, without repeats.
     public static func adding(_ rules: [String], to existing: [String]) -> [String] {
         var result = existing
@@ -55,20 +82,30 @@ public enum ToolPermissions {
         for denial in denials {
             let found: [RuleSuggestion]
             if denial.hasPrefix("Bash: ") {
-                found = programs(in: String(denial.dropFirst("Bash: ".count)))
-                    .filter { program in !covers(allowed, program: program) }
-                    .map { RuleSuggestion(rule: "Bash(\($0) *)", label: "Run \($0)") }
+                let command = String(denial.dropFirst("Bash: ".count))
+                found = programs(in: command)
+                    .filter { program in isPlainName(program, extra: ".+-") && !covers(allowed, program: program) }
+                    .map { program in
+                        RuleSuggestion(
+                            rule: "Bash(\(program) *)", label: "Run \(program)", attempt: command,
+                            caution: wrappers.contains(program)
+                                ? "\(program) runs other programs, so this allows almost anything." : nil)
+                    }
             } else if denial.hasPrefix("Read: ") {
                 let path = String(denial.dropFirst("Read: ".count))
                 // In a rule an absolute path starts with two slashes; one slash means the project folder.
                 let rule = path.hasPrefix("/") ? "Read(/\(path))" : "Read(\(path))"
-                found = allowed.contains(rule) ? [] : [RuleSuggestion(rule: rule, label: "Read \(path)")]
+                let isPlainPath = !path.contains { "(),*".contains($0) || $0.isNewline }
+                found = !isPlainPath || allowed.contains(rule)
+                    ? [] : [RuleSuggestion(rule: rule, label: "Read \(path)", attempt: path)]
             } else if !denial.contains(": ") {
-                found = covers(allowed, tool: denial) ? [] : [RuleSuggestion(rule: denial, label: label(forTool: denial))]
+                found = !isPlainName(denial, extra: "_-") || covers(allowed, tool: denial)
+                    ? [] : [RuleSuggestion(rule: denial, label: label(forTool: denial), attempt: denial)]
             } else {
                 found = []
             }
-            for suggestion in found where !suggestions.contains(where: { $0.rule == suggestion.rule }) {
+            for suggestion in found
+            where isSingleRule(suggestion.rule) && !suggestions.contains(where: { $0.rule == suggestion.rule }) {
                 suggestions.append(suggestion)
             }
         }
@@ -103,6 +140,13 @@ public enum ToolPermissions {
             if !program.isEmpty, !programs.contains(program) { programs.append(program) }
         }
         return programs
+    }
+
+    /// Only ASCII letters, digits and the given extra characters: nothing that means something in a rule.
+    private static func isPlainName(_ name: String, extra: String) -> Bool {
+        !name.isEmpty && name.unicodeScalars.allSatisfy { scalar in
+            (scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar))) || extra.unicodeScalars.contains(scalar)
+        }
     }
 
     private static func isAssignment(_ word: Substring) -> Bool {

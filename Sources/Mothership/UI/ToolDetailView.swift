@@ -92,8 +92,11 @@ struct ToolDetailView: View {
                         systemImage: "hand.raised")
                         .font(.headline)
                     Spacer()
-                    if suggestions.count > 1 {
-                        Button("Allow All") { state.allow(suggestions.map(\.rule), in: ref) }
+                    let safe = ToolPermissions.safeRules(in: suggestions)
+                    if safe.count > 1 {
+                        Button(safe.count == suggestions.count ? "Allow All" : "Allow the \(safe.count) Without Warnings") {
+                            state.allow(safe, in: ref)
+                        }
                     }
                 }
                 if suggestions.isEmpty {
@@ -111,6 +114,19 @@ struct ToolDetailView: View {
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(.secondary)
                                     .textSelection(.enabled)
+                                if suggestion.attempt != suggestion.rule {
+                                    Text("It tried: \(suggestion.attempt)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                        .truncationMode(.tail)
+                                        .help(suggestion.attempt)
+                                }
+                                if let caution = suggestion.caution {
+                                    Label(caution, systemImage: "exclamationmark.triangle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
                             }
                             Spacer()
                             Button("Allow") { state.allow([suggestion.rule], in: ref) }

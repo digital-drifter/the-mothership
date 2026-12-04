@@ -60,6 +60,13 @@ struct AppStateToolsTests {
         #expect(store.load().config.tools[0].allow == ["Bash(ls *)", "mcp__x__y"])
     }
 
+    @Test func testARuleThatIsReallySeveralIsNotAdded() throws -> Void {
+        let (state, _) = try makeState(tmux: FakeTmux())
+        state.saveTool(tool(), scope: .app)
+        state.allow(["Read(//x),Bash(rm *)", "Bash(a *)\nWrite", "mcp__ok__tool"], in: appRef)
+        #expect(state.config.tools[0].allow == ["Bash(ls *)", "mcp__ok__tool"])
+    }
+
     @Test func testAToolNeedsANameAndInstructions() throws -> Void {
         let (state, _) = try makeState(tmux: FakeTmux())
         #expect(state.validateTool(name: "  ", instructions: "x") == "Name can't be empty.")
