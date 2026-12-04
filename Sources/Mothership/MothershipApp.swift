@@ -34,8 +34,8 @@ private struct RootView: View {
                 ProgressView()
             case .tmuxMissing:
                 TmuxMissingView { Task { await launcher.launch() } }
-            case .ready(let state, let terminals):
-                MainView(state: state, terminals: terminals, navigation: navigation)
+            case .ready(let state, let terminals, let changes):
+                MainView(state: state, terminals: terminals, changes: changes, navigation: navigation)
             }
         }
         .task { await launcher.launch() }
@@ -45,11 +45,12 @@ private struct RootView: View {
 private struct MainView: View {
     let state: AppState
     let terminals: TerminalSessionCache
+    let changes: ChangesModel
     let navigation: SidebarNavigation
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(state: state, navigation: navigation)
+            SidebarView(state: state, changes: changes, navigation: navigation)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         } detail: {
             DetailView(item: selected?.item, section: selected?.section, state: state, navigation: navigation, terminals: terminals)
@@ -59,6 +60,20 @@ private struct MainView: View {
                     if let actionError = state.actionError {
                         ActionErrorBanner(message: actionError) { state.actionError = nil }
                     }
+                }
+                // Also an overlay: the changes panel slides over the terminal instead of squeezing it.
+                .overlay {
+                    GeometryReader { proxy in
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            if changes.projectSlug != nil {
+                                ChangesPanel(model: changes, availableWidth: proxy.size.width)
+                                    .transition(.move(edge: .trailing))
+                            }
+                        }
+                        .animation(.easeOut(duration: 0.2), value: changes.projectSlug != nil)
+                    }
+                    .clipped()
                 }
         }
     }

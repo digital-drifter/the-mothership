@@ -24,7 +24,7 @@ struct MothershipCommands: Commands {
     let navigation: SidebarNavigation
 
     private var state: AppState? {
-        if case .ready(let state, _) = launcher.phase { return state }
+        if case .ready(let state, _, _) = launcher.phase { return state }
         return nil
     }
 

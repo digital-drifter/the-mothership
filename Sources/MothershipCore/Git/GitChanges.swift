@@ -45,6 +45,12 @@ public struct GitChanges: Sendable {
         // "false" inside a `.git` folder or a bare repository: there is no working tree to compare.
         guard inside.output.trimmingCharacters(in: .whitespacesAndNewlines) == "true" else { return .notARepository }
 
+        let overrides: [String]
+        switch await filterOverrides(in: path) {
+        case .success(let found): overrides = found
+        case .failure(let outcome): return outcome.outcome
+        }
+
         // Without a first commit there is no HEAD; comparing with the empty tree shows everything as added.
         var base = "HEAD"
         let head = await git.run(["rev-parse", "--verify", "--quiet", "HEAD"], in: path)
@@ -59,7 +65,7 @@ public struct GitChanges: Sendable {
         // The options pin the format, whatever the user's git config says. `diff` rewrites the index after
         // refreshing it, even without optional locks, unless autoRefreshIndex is off.
         let diff = await git.run(
-            [
+            overrides + [
                 "-c", "core.quotePath=false", "-c", "diff.autoRefreshIndex=false", "diff", base, "--no-color", "--no-ext-diff", "--no-textconv",
                 "--find-renames", "--unified=3", "--relative", "--src-prefix=a/", "--dst-prefix=b/",
             ], in: path)
@@ -74,6 +80,35 @@ public struct GitChanges: Sendable {
         let files = DiffParser.parse(diff.output)
             + untracked.prefix(maxUntrackedFiles).map { untrackedFile($0, in: path) }
         return .loaded(ChangeSet(files: files, omittedUntracked: max(untracked.count - maxUntrackedFiles, 0)))
+    }
+
+    /// `-c` options that switch off every filter the repository's own config defines. A filter is a program
+    /// git runs on a changed file before comparing it, and a repository must not get to choose programs
+    /// for the app to run. Filters from the user's own (global or system) config, such as Git LFS, stay on.
+    private func filterOverrides(in path: String) async -> Result<[String], Stop> {
+        let listed = await git.run(
+            ["config", "--show-scope", "--name-only", "-z", "--get-regexp", "^filter\\."], in: path)
+        if let stopped = Self.stopped(listed) { return .failure(Stop(outcome: stopped)) }
+        // Exit code 1 means no such keys.
+        guard listed.exitCode == 0 else { return .success([]) }
+        let fields = listed.stdout.split(separator: 0, omittingEmptySubsequences: false)
+            .map { String(decoding: $0, as: UTF8.self) }
+        var overrides: [String] = []
+        for index in stride(from: 0, to: fields.count - 1, by: 2) {
+            let scope = fields[index]
+            let key = fields[index + 1]
+            guard scope != "global", scope != "system" else { continue }
+            // `-c key=value` splits at the first "=", so such a name cannot be switched off this way.
+            guard !key.contains("="), !key.contains("\n") else {
+                return .failure(Stop(outcome: .failed("This repository's git config defines a filter Mothership won't run.")))
+            }
+            overrides += ["-c", key.hasSuffix(".required") ? "\(key)=false" : "\(key)="]
+        }
+        return .success(overrides)
+    }
+
+    private struct Stop: Error {
+        let outcome: ChangesOutcome
     }
 
     /// Reads an untracked file here instead of asking git, so many new files don't mean many processes.

@@ -4,6 +4,7 @@ import SwiftUI
 /// Projects with their Agents / Commands / Terminals, plus the per-item actions.
 struct SidebarView: View {
     let state: AppState
+    let changes: ChangesModel
     @Bindable var navigation: SidebarNavigation
 
     @State private var renaming: SidebarItem?
@@ -23,10 +24,13 @@ struct SidebarView: View {
                 Section(isExpanded: expansion(of: section.id)) {
                     rows(for: section)
                 } header: {
-                    Text(section.name).opacity(section.isOrphan ? 0.5 : 1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .contextMenu { if !section.isOrphan { projectMenu(section) } }
+                    HStack(spacing: 4) {
+                        Text(section.name).opacity(section.isOrphan ? 0.5 : 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !section.isOrphan { changesButton(section) }
+                    }
+                    .contentShape(Rectangle())
+                    .contextMenu { if !section.isOrphan { projectMenu(section) } }
                 }
             }
         }
@@ -201,6 +205,20 @@ struct SidebarView: View {
         }
     }
 
+    /// Opens the project's changes panel, or closes it when it is already showing this project.
+    private func changesButton(_ section: ProjectSection) -> some View {
+        let isOpen = changes.projectSlug == section.id
+        return Button {
+            changes.toggle(slug: section.id)
+        } label: {
+            Image(systemName: "plus.forwardslash.minus")
+                .foregroundStyle(isOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        }
+        .buttonStyle(.borderless)
+        .help(isOpen ? "Hide changes" : "Show changes")
+        .accessibilityLabel("\(isOpen ? "Hide" : "Show") changes in \(section.name)")
+    }
+
     private func newAgentMenu(_ section: ProjectSection) -> some View {
         // A plain Button (not a SwiftUI Menu) so the `+` looks exactly like the Commands and
         // Terminals buttons; a Menu label renders as a fixed black image in the sidebar.
@@ -284,6 +302,10 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func projectMenu(_ section: ProjectSection) -> some View {
+        Button(changes.projectSlug == section.id ? "Hide Changes" : "Show Changes") {
+            changes.toggle(slug: section.id)
+        }
+        Divider()
         Button("Rename…") {
             projectRenameDraft = section.name
             renamingProject = section
@@ -312,6 +334,7 @@ struct SidebarView: View {
             // A failed save leaves the project in place (and sets actionError); keep the selection then.
             let gone = !state.sections.contains { $0.id == section.id && !$0.isOrphan }
             if gone, let selection = navigation.selection, owned.contains(selection) { navigation.selection = nil }
+            if gone, changes.projectSlug == section.id { changes.close() }
         }
     }
 

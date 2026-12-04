@@ -60,7 +60,7 @@ struct SettingsRoot: View {
     let launcher: AppLauncher
 
     var body: some View {
-        if case .ready(let state, _) = launcher.phase {
+        if case .ready(let state, _, _) = launcher.phase {
             AgentSettingsView(state: state)
         } else {
             Text("Settings are available once Mothership has started.")

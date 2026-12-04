@@ -266,6 +266,27 @@ struct GitChangesTests {
         #expect(!FileManager.default.fileExists(atPath: marker))
     }
 
+    @Test func testAFilterNamedInTheRepositoryConfigIsNotRun() async throws -> Void {
+        let repo = try TestRepo()
+        let marker = repo.path + "/.git/ran"
+        let filter = repo.path + "/.git/filter.sh"
+        try repo.write("a.txt", "a\n")
+        repo.commitAll()
+        // A clean filter is a program git runs on a changed file before comparing it.
+        try repo.write(".git/filter.sh", "#!/bin/sh\ntouch '\(marker)'\ncat\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: filter)
+        try repo.write(".gitattributes", "*.txt filter=evil\n")
+        repo.git("config", "filter.evil.clean", filter)
+        repo.git("config", "filter.evil.process", filter)
+        repo.git("config", "filter.evil.required", "true")
+        try repo.write("a.txt", "b\n")
+
+        let found = files(await changes().load(path: repo.path))
+
+        #expect(found.map(\.path) == [".gitattributes", "a.txt"] || found.map(\.path) == ["a.txt", ".gitattributes"])
+        #expect(!FileManager.default.fileExists(atPath: marker))
+    }
+
     @Test func testUserDiffConfigDoesNotChangeTheOutput() async throws -> Void {
         let repo = try TestRepo()
         try repo.write("a.txt", "a\n")

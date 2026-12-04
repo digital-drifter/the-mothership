@@ -10,7 +10,7 @@ final class AppLauncher {
     enum Phase {
         case launching
         case tmuxMissing
-        case ready(AppState, TerminalSessionCache)
+        case ready(AppState, TerminalSessionCache, ChangesModel)
     }
 
     let options: LaunchOptions
@@ -29,6 +29,18 @@ final class AppLauncher {
     /// The tmux that release builds ship inside the app (absent in plain source builds).
     private static var bundledTmuxPath: String {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tmux").path
+    }
+
+    /// The changes panel's model: reads git in a project's folder, when there is a git to run.
+    private static func makeChangesModel(_ state: AppState, environmentPath: String?) -> ChangesModel {
+        var load: (@Sendable (String) async -> ChangesOutcome)?
+        if let gitPath = GitLocator.find(environmentPath: environmentPath) {
+            let changes = GitChanges(git: GitRunner(gitPath: gitPath))
+            load = { path in await changes.load(path: path) }
+        }
+        return ChangesModel(load: load) { slug in
+            state.config.projects.first { $0.slug == slug }.map { (name: $0.name, path: $0.path) }
+        }
     }
 
     /// Starts the app, or shows the missing-tmux screen. Safe to call again ("Check Again").
@@ -60,7 +72,7 @@ final class AppLauncher {
         let terminals = TerminalSessionCache(tmux: tmux)
         state.onRespawn = { [weak terminals] names in terminals?.reseed(names) }
         self.tmux = tmux
-        phase = .ready(state, terminals)
+        phase = .ready(state, terminals, Self.makeChangesModel(state, environmentPath: environment["PATH"]))
 
         state.load()
         await state.refresh()
