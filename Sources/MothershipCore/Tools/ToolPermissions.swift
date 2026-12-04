@@ -69,6 +69,11 @@ public enum ToolPermissions {
     static let actingWords = [
         "send", "post", "create", "update", "delete", "remove", "add", "write", "schedule", "upload", "edit",
         "set", "move", "archive", "invite", "reply", "complete", "trash", "share", "merge", "close", "run", "exec",
+        "execute", "purge", "revoke", "drop", "clear", "kill", "destroy", "cancel", "approve", "reject", "publish",
+        "submit", "import", "sync", "grant", "reset", "rename", "mark", "assign", "toggle", "enable", "disable",
+        "start", "stop", "restart", "deploy", "trigger", "call", "pay", "charge", "refund", "transfer", "order",
+        "book", "register", "subscribe", "unsubscribe", "join", "leave", "lock", "unlock", "rotate", "generate",
+        "put", "patch", "insert", "modify", "change", "save", "apply", "accept", "decline", "forward", "draft",
     ]
 
     /// What to warn about before allowing every use of this program, or nil for one that only looks.
@@ -89,7 +94,11 @@ public enum ToolPermissions {
         guard parts.count >= 3, parts[0] == "mcp" else { return "This allows every use of \(tool)." }
         let words = Self.words(in: parts[2...].joined(separator: "_"))
         if words.contains(where: { actingWords.contains($0) }) { return "This looks like it sends or changes something." }
-        return words.contains(where: { readingWords.contains($0) }) ? nil : "Check what this tool does before allowing it."
+        // The name has to lead with what it does ("read_channel", "slack_read_channel"); a reading word
+        // further in ("records_bulk_get") doesn't say enough. Names are only a hint, so anything unclear is
+        // warned about and left for the user to allow one at a time.
+        return words.prefix(2).contains(where: { readingWords.contains($0) })
+            ? nil : "Check what this tool does before allowing it."
     }
 
     /// "read_channel", "searchUsers" and "list-items" as lowercase words.

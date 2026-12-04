@@ -101,6 +101,15 @@ struct ToolPermissionsTests {
         }
     }
 
+    @Test func testAReadingWordMustLeadTheNameAndNothingElseMayAct() -> Void {
+        let suggestions = ToolPermissions.suggestions(
+            denials: [
+                "mcp__a__slack_read_channel", "mcp__a__get_and_purge", "mcp__a__records_bulk_get", "mcp__a__list_then_revoke",
+                "mcp__a__search_public_and_private",
+            ], allowed: [])
+        #expect(ToolPermissions.safeRules(in: suggestions) == ["mcp__a__slack_read_channel", "mcp__a__search_public_and_private"])
+    }
+
     @Test func testAReadRuleIsOnlyFreeOfWarningsForAnExistingFile() -> Void {
         let files: Set<String> = ["/data/report.txt"]
         let suggestions = ToolPermissions.suggestions(
