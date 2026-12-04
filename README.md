@@ -4,13 +4,13 @@
 
 <h1 align="center">The Mothership</h1>
 
-A native macOS command center for your projects. Each project in the sidebar has its **agents** (Claude Code, Codex, …), **commands** (dev servers, queue workers, …) and **terminals**, all running in tmux, so they keep running when you quit or rebuild the app.
+A native macOS command center for your projects. Each project in the sidebar has its **agents** (Claude Code, Codex, …), **commands** (dev servers, queue workers, …) and **terminals**, all running in tmux, so they keep running when you quit or rebuild the app. A changes panel shows what your agents have edited in each project, as a diff.
 
 ![A project's dev server running in The Mothership](screenshots/command.png)
 
 ## Installation
 
-You need macOS 15 or later, on Apple Silicon or Intel. Nothing else: tmux comes inside the app.
+You need macOS 15 or later, on Apple Silicon or Intel. Nothing else to run it: tmux comes inside the app. The changes panel uses git, which you have if you installed Apple's developer tools or Homebrew's git.
 
 1. Download `Mothership-<version>.zip` from the [latest release](https://github.com/digital-drifter/the-mothership/releases/latest) and unzip it.
 2. Move **Mothership** to your Applications folder and open it.
@@ -40,11 +40,22 @@ You need the Xcode command line tools (Swift 6):
 
 Drag an agent, command or terminal up or down to reorder it within its group.
 
-Right-click a project's name to rename it, point it at a different folder, or remove it. Removing a project never touches its folder.
-
-**Review changes:** click the **±** icon next to a project's name to slide a panel in from the right with everything in that folder that differs from the last commit: edited, new and deleted files, as a diff with line numbers. Click a file to fold it; right-click a file or a line to copy it. The panel refreshes while it is open, never changes the repository, and lies over the terminal without resizing it. Drag its left edge to change its width, and click the icon again to close it. It needs git (Apple's developer tools or Homebrew's).
+Each project's name has two icons to its right: **±** opens its changes, and the arrow folds or unfolds its rows. Right-click the name to rename the project, point it at a different folder, or remove it. Removing a project never touches its folder.
 
 ![A terminal in The Mothership](screenshots/terminal.png)
+
+### Reviewing changes
+
+Click the **±** icon next to a project's name. A panel slides in from the right with everything in that folder that differs from the last commit: edited, new and deleted files, as a diff with line numbers.
+
+![The changes panel open over an agent](screenshots/changes.png)
+
+- Click a file's row to fold or unfold it. Right-click a file to copy its path or its diff, and a line to copy that line.
+- The panel refreshes every few seconds while it is open, so you can watch an agent work.
+- It lies over the terminal without resizing it, and the keyboard stays with the terminal until you click in the panel. Drag the panel's left edge to change its width.
+- Click the icon again, the panel's close button, or press Escape after clicking in the panel, to close it.
+
+The panel only reads. It never stages, reverts or commits, and it does not run programs that a repository's own git config names. A submodule shows when the commit it points at changes, not for edits inside it. Very large files and binary files are listed without their contents.
 
 Quitting with ⌘Q leaves everything running; it is all there again the next time you open the app. Use ⌥⌘Q to stop everything and quit.
 
@@ -67,8 +78,8 @@ Quitting with ⌘Q leaves everything running; it is all there again the next tim
 
     swift test                  # run the tests
     ./scripts/build-app.sh      # build build/Mothership.app for this Mac
-    ./scripts/release.sh 0.2.0  # build the universal release zip with tmux bundled
+    ./scripts/release.sh 0.3.0  # build the universal release zip with tmux bundled
 
-To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub Actions runs the tests, builds the zip and attaches it to a new GitHub Release. To check the build on GitHub without publishing, run the workflow by hand: **Actions › Release › Run workflow**.
+To publish a release, push a version tag: `git tag v0.3.0 && git push origin v0.3.0`. GitHub Actions runs the tests, builds the zip and attaches it to a new GitHub Release. To check the build on GitHub without publishing, run the workflow by hand: **Actions › Release › Run workflow**.
 
 The app icon is drawn in `Resources/AppIcon.svg`. After editing it, run `scripts/make-icon.sh` (needs `brew install librsvg`).
