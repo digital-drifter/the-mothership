@@ -59,6 +59,40 @@ struct ToolRunStoreTests {
         #expect(store.runs(tool: "t", scope: .app).isEmpty)
     }
 
+    @Test func testDeletingAnAppToolRemovesItsWorkFolder() throws -> Void {
+        let store = makeStore()
+        let work = store.workspace(tool: "t")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        store.delete(tool: "t", scope: .app)
+        #expect(!FileManager.default.fileExists(atPath: work.path))
+    }
+
+    @Test func testDeletingAProjectRemovesAllItsToolRuns() throws -> Void {
+        let store = makeStore()
+        try store.save(run("a", at: 100), tool: "t", scope: .project("web"))
+        try store.save(run("b", at: 100), tool: "t", scope: .app)
+        store.delete(scope: .project("web"))
+        #expect(store.runs(tool: "t", scope: .project("web")).isEmpty)
+        #expect(store.runs(tool: "t", scope: .app).map(\.id) == ["b"])
+    }
+
+    @Test func testFoldersOfClosedSessionsAreRemoved() throws -> Void {
+        let store = makeStore()
+        try store.save(run("recorded", at: 100), tool: "t", scope: .app)
+        for id in ["open", "closed"] {
+            let folder = store.runDirectory(tool: "t", scope: .app, run: id)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: folder.appendingPathComponent("prompt.txt"))
+        }
+        store.removeUnrecordedRuns(tool: "t", scope: .app, keeping: ["open"])
+        let exists = { (id: String) -> Bool in
+            FileManager.default.fileExists(atPath: store.runDirectory(tool: "t", scope: .app, run: id).path)
+        }
+        #expect(exists("open"))
+        #expect(exists("recorded"))
+        #expect(!exists("closed"))
+    }
+
     @Test func testAnUnreadableRunIsSkipped() throws -> Void {
         let store = makeStore()
         try store.save(run("a", at: 100), tool: "t", scope: .app)

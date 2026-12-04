@@ -22,6 +22,8 @@ struct ToolScriptTests {
         #expect(script.contains("cd '/work dir' || exit 97"))
         #expect(script.contains("'claude' -p --output-format json --json-schema "))
         #expect(script.contains("--permission-mode dontAsk"))
+        // Only the user's own settings: a project's settings must not widen what a run may do.
+        #expect(script.contains("--setting-sources user"))
         #expect(script.contains("--model 'haiku'"))
         #expect(script.contains("--max-turns 12"))
         #expect(script.contains("--max-budget-usd 0.5"))
@@ -48,6 +50,7 @@ struct ToolScriptTests {
         #expect(!script.contains(" -p "))
         #expect(!script.contains("--json-schema"))
         #expect(!script.contains("dontAsk"))
+        #expect(!script.contains("--setting-sources"))
         #expect(script.contains("--allowedTools 'Bash(ls *)'"))
         #expect(script.contains("exec 'claude' "))
         #expect(script.contains("-- \"$(cat '/r/prompt.txt')\""))

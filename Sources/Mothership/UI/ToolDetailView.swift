@@ -29,6 +29,8 @@ struct ToolDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        // Per tool, so one tool's open "Runs" list or half-typed input doesn't carry over to the next.
+        .id(row.id)
         .navigationTitle(row.name)
         .navigationSubtitle(subtitle)
         .sheet(isPresented: $isEditing) {
@@ -88,6 +90,10 @@ struct ToolDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(runs.isEmpty ? "Run this tool to see its results here." : "Nothing waiting for you.")
                     .font(.title3)
+                if let last = runs.first(where: { $0.finishedAt != nil && $0.failure == nil }), !last.items.isEmpty {
+                    Text("The last run's \(last.items.count) item\(last.items.count == 1 ? " was" : "s were") already dismissed.")
+                        .foregroundStyle(.secondary)
+                }
                 if let summary = runs.first(where: { $0.finishedAt != nil && $0.failure == nil })?.summary, !summary.isEmpty {
                     Text(summary).foregroundStyle(.secondary).textSelection(.enabled)
                 }
@@ -252,9 +258,17 @@ struct ToolRunButton: View {
 
     private func run(input: String?) -> Void {
         Task {
+            let before = navigation.selection
             let session = await state.runTool(row.ref, input: input)
-            // A session is something to watch; a background run reports in the tool's own view.
-            navigation.selection = row.mode == .session ? session ?? row.id : row.id
+            // Don't override a selection made while the run was starting.
+            guard navigation.selection == before else { return }
+            if row.mode == .session {
+                // A session is something to watch.
+                if let session { navigation.selection = session }
+            } else if style == .prominent {
+                navigation.selection = row.id
+            }
+            // A background run started from the sidebar leaves the user where they are; its row shows it working.
         }
     }
 }

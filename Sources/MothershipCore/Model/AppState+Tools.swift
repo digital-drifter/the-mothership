@@ -95,10 +95,9 @@ extension AppState {
             return nil
         }
         let isBackground = tool.mode == .background
-        if isBackground {
-            let isRunning = (toolRuns[ref.id] ?? []).contains { $0.finishedAt == nil }
-            guard !isRunning, !startingTools.contains(ref.id) else { return nil }
-        }
+        // A second Run arriving while the first is still being set up (a double click) starts nothing.
+        guard !startingTools.contains(ref.id) else { return nil }
+        if isBackground, (toolRuns[ref.id] ?? []).contains(where: { $0.finishedAt == nil }) { return nil }
         startingTools.insert(ref.id)
         defer { startingTools.remove(ref.id) }
 
@@ -128,7 +127,16 @@ extension AppState {
         var record = ToolRun(
             id: run, startedAt: started, finishedAt: nil, trigger: trigger, input: typed, failure: nil, summary: "",
             items: [], costUSD: nil, denials: [], sessionID: nil)
-        if isBackground { store(record, for: ref) }
+        if isBackground {
+            store(record, for: ref)
+            rebuildSections()
+        } else {
+            // A live session leaves no record; the folders of sessions since closed are cleared here.
+            let open = Set(sessions(of: ref, in: panes).compactMap {
+                ToolRef.parse(template: $0.template, projectID: $0.project)?.run
+            })
+            runStore.removeUnrecordedRuns(tool: ref.slug, scope: ref.scope, keeping: open.union([run]))
+        }
 
         let session = SessionName.make(projectSlug: ref.scope.projectID, kind: .tool, id: "\(ref.slug)-\(run)")
         let scriptPath = folder.appendingPathComponent(ToolScript.scriptFile).path
@@ -214,18 +222,7 @@ extension AppState {
             collectingTools.insert(pane.sessionName)
             defer { collectingTools.remove(pane.sessionName) }
             if var record = (toolRuns[ref.id] ?? []).first(where: { $0.id == run }), record.finishedAt == nil {
-                let folder = toolRunDirectory(ref, run: run)
-                let data = (try? Data(contentsOf: folder.appendingPathComponent(ToolScript.resultFile))) ?? Data()
-                let errors = (try? String(contentsOf: folder.appendingPathComponent(ToolScript.errorFile), encoding: .utf8)) ?? ""
-                let outcome = ToolResult.parse(data, stderr: errors, exitCode: pane.deadStatus ?? 0)
-                record.failure = outcome.failure
-                record.summary = outcome.summary
-                record.items = outcome.items
-                record.costUSD = outcome.costUSD
-                record.denials = outcome.denials
-                record.sessionID = outcome.sessionID
-                record.finishedAt = now()
-                store(record, for: ref)
+                finish(&record, for: ref, exitCode: pane.deadStatus ?? 0)
                 changed = true
             }
             do {
@@ -239,11 +236,19 @@ extension AppState {
         let cutoff = now().addingTimeInterval(-Self.lostRunGrace)
         for (id, runs) in toolRuns {
             guard let ref = ToolRef(id: id) else { continue }
+            guard !startingTools.contains(id) else { continue }
             for var run in runs where run.finishedAt == nil && run.startedAt < cutoff
                 && !live.contains("\(ref.scope.projectID)/\(ref.template(run: run.id))") {
-                run.failure = "The run ended without a result."
-                run.finishedAt = now()
-                store(run, for: ref)
+                // The session is gone (the server was stopped, or the Mac restarted). A run that finished
+                // first left its result on disk, and that still counts.
+                let resultFile = toolRunDirectory(ref, run: run.id).appendingPathComponent(ToolScript.resultFile)
+                if ((try? Data(contentsOf: resultFile)) ?? Data()).isEmpty {
+                    run.failure = "The run ended without a result."
+                    run.finishedAt = now()
+                    store(run, for: ref)
+                } else {
+                    finish(&run, for: ref, exitCode: 0)
+                }
                 changed = true
             }
         }
@@ -256,6 +261,31 @@ extension AppState {
         let message: String
     }
 
+    /// Reads what the run wrote and records it as finished.
+    private func finish(_ record: inout ToolRun, for ref: ToolRef, exitCode: Int) -> Void {
+        let folder = toolRunDirectory(ref, run: record.id)
+        let data = (try? Data(contentsOf: folder.appendingPathComponent(ToolScript.resultFile))) ?? Data()
+        let errors = (try? String(contentsOf: folder.appendingPathComponent(ToolScript.errorFile), encoding: .utf8)) ?? ""
+        let outcome = ToolResult.parse(data, stderr: errors, exitCode: exitCode)
+        record.failure = outcome.failure
+        record.summary = outcome.summary
+        record.items = outcome.items
+        record.costUSD = outcome.costUSD
+        record.denials = outcome.denials
+        record.sessionID = outcome.sessionID
+        record.finishedAt = now()
+        store(record, for: ref)
+    }
+
+    /// Drops what is kept for the tools of a project that has just been removed.
+    func forgetTools(inProject slug: String) -> Void {
+        let scope = ToolScope.project(slug)
+        runStore.delete(scope: scope)
+        let prefix = "tool:\(scope.projectID):"
+        toolRuns = toolRuns.filter { !$0.key.hasPrefix(prefix) }
+        dismissedToolItems = dismissedToolItems.filter { !$0.key.hasPrefix(prefix) }
+    }
+
     /// A project's tool runs in the project folder; an app-wide tool gets a folder of its own.
     private func workingDirectory(for ref: ToolRef) throws -> String {
         switch ref.scope {
@@ -266,7 +296,7 @@ extension AppState {
             guard folderExists(project) else { throw ToolStartError(message: actionError ?? "Folder not found.") }
             return project.path
         case .app:
-            let folder = runStore.directory.appendingPathComponent("_workspaces").appendingPathComponent(ref.slug)
+            let folder = runStore.workspace(tool: ref.slug)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return folder.path
         }
@@ -285,7 +315,8 @@ extension AppState {
         } else {
             runs.insert(run, at: 0)
         }
-        toolRuns[ref.id] = runs
+        // The same limit the store keeps on disk, so nothing shows now that is gone after a relaunch.
+        toolRuns[ref.id] = Array(runs.prefix(runStore.keeping))
     }
 
     private func sessions(of ref: ToolRef, in panes: [PaneInfo]) -> [PaneInfo] {

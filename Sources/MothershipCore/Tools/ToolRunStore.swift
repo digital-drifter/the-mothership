@@ -45,10 +45,13 @@ public struct ToolRun: Codable, Equatable, Sendable, Identifiable {
 
 /// Keeps each tool's runs in a folder per run, under one folder per tool.
 public struct ToolRunStore: Sendable {
-    public let directory: URL
-    private let keeping: Int
+    public static let defaultKeeping = 50
 
-    public init(directory: URL, keeping: Int = 50) {
+    public let directory: URL
+    /// How many runs of each tool are kept.
+    public let keeping: Int
+
+    public init(directory: URL, keeping: Int = ToolRunStore.defaultKeeping) {
         self.directory = directory
         self.keeping = keeping
     }
@@ -99,8 +102,31 @@ public struct ToolRunStore: Sendable {
         try JSONEncoder().encode(keys.sorted()).write(to: folder.appendingPathComponent(Self.dismissedFile), options: .atomic)
     }
 
+    /// The folder an app-wide tool works in. A project's tool works in the project folder instead.
+    public func workspace(tool: String) -> URL {
+        directory.appendingPathComponent("_workspaces").appendingPathComponent(tool)
+    }
+
+    /// Removes everything kept for a tool.
     public func delete(tool: String, scope: ToolScope) -> Void {
         try? FileManager.default.removeItem(at: toolDirectory(tool: tool, scope: scope))
+        if scope == .app { try? FileManager.default.removeItem(at: workspace(tool: tool)) }
+    }
+
+    /// Removes everything kept for the tools of a project that is being removed.
+    public func delete(scope: ToolScope) -> Void {
+        guard case .project = scope else { return }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(scope.projectID))
+    }
+
+    /// Removes run folders that hold no record, which is what a live session leaves behind once it is
+    /// closed. `keeping` names the runs whose sessions still exist.
+    public func removeUnrecordedRuns(tool: String, scope: ToolScope, keeping: Set<String>) -> Void {
+        for folder in runFolders(tool: tool, scope: scope) where !keeping.contains(folder.lastPathComponent) {
+            if !FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.runFile).path) {
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }
     }
 
     private static let runFile = "run.json"

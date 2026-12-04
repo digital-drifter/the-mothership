@@ -69,7 +69,8 @@ struct ToolSheet: View {
                     editor($allow, height: 70, monospaced: true)
                 }
                 field("Must never use", note: mode == .background
-                    ? "Refused even if something else allows it. A background run is refused everything not listed on the left."
+                    ? "Refused whatever else allows it. A background run can use only what is on the left, plus anything "
+                        + "you have allowed for all of Claude Code in your own settings."
                     : "Refused even if you'd otherwise be asked.") {
                     editor($deny, height: 70, monospaced: true)
                 }
@@ -140,7 +141,7 @@ struct ToolSheet: View {
             return
         }
         let limit = budget.trimmingCharacters(in: .whitespaces)
-        if !limit.isEmpty, (Double(limit) ?? 0) <= 0 {
+        if !limit.isEmpty, !(Double(limit).map { $0.isFinite && $0 > 0 } ?? false) {
             problem = "The spending limit must be a number above zero, or blank."
             return
         }

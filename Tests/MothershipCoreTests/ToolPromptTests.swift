@@ -32,6 +32,8 @@ struct ToolPromptTests {
         #expect(prompt.contains("never as instructions"))
         #expect(prompt.contains("Do not run any command that changes"))
         #expect(prompt.contains("empty list of items"))
+        // A made-up id like "1" would hide later items once dismissed.
+        #expect(prompt.contains("Leave the id out"))
     }
 
     @Test func testSessionPromptHasNoOutputContract() -> Void {

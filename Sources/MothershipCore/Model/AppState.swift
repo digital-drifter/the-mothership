@@ -376,9 +376,12 @@ public final class AppState {
 
     func rebuildSections() -> Void {
         let counts = toolNewCounts()
+        let working = Set(toolRuns.filter { $0.value.contains { $0.finishedAt == nil } }.keys)
         sections = SidebarBuilder.build(
-            config: config, panes: panes, now: Int(now().timeIntervalSince1970), newCounts: counts)
-        let rows = SidebarBuilder.toolRows(scope: .app, tools: config.tools, panes: panes, newCounts: counts)
+            config: config, panes: panes, now: Int(now().timeIntervalSince1970), newCounts: counts,
+            workingTools: working)
+        let rows = SidebarBuilder.toolRows(
+            scope: .app, tools: config.tools, panes: panes, newCounts: counts, working: working)
         if rows != appTools { appTools = rows }
     }
 }
@@ -423,6 +426,7 @@ extension AppState {
     /// Forgets the project, then kills all of its sessions.
     public func removeProject(slug: String) async -> Void {
         guard commit({ $0.projects.removeAll { $0.slug == slug } }) else { return }
+        forgetTools(inProject: slug)
         do {
             await killSessions(try await tmux.listPanes().filter { $0.project == slug }.map(\.sessionName))
         } catch {

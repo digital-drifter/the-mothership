@@ -27,9 +27,10 @@ public enum ToolPrompt {
             rules += [
                 "- Nobody is watching this run and you cannot ask questions. If something is unclear, say so in the result.",
                 "- Report with the structured result: a one-line summary, and one item per thing the user should "
-                    + "look at. Give an item an id that stays the same if you see the same thing again (for a message, "
-                    + "its timestamp), put a drafted reply in `reply`, and each proposed command in `commands` with a "
-                    + "short label. If there is nothing for the user to do, return an empty list of items.",
+                    + "look at. Give an item an id only when the thing has an identifier of its own that will be the same "
+                    + "next time (for a message, its timestamp). Leave the id out otherwise; never number items. Put a "
+                    + "drafted reply in `reply`, and each proposed command in `commands` with a short label. If there "
+                    + "is nothing for the user to do, return an empty list of items.",
             ]
         }
         sections.append(rules.joined(separator: "\n"))

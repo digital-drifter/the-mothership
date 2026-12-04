@@ -52,8 +52,11 @@ public enum ToolResult {
             let lastLine = stderr.split(whereSeparator: \.isNewline).last.map(String.init)?
                 .trimmingCharacters(in: .whitespaces) ?? ""
             let detail = lastLine.isEmpty ? "." : ": \(lastLine)"
+            let failure = exitCode == ToolScript.missingFolderExitCode
+                ? "The tool's folder was not found."
+                : "Claude Code produced no result (exit code \(exitCode))\(detail)"
             return ToolOutcome(
-                failure: "Claude Code produced no result (exit code \(exitCode))\(detail)", summary: "", items: [],
+                failure: failure, summary: "", items: [],
                 costUSD: nil, denials: [], sessionID: nil)
         }
         var outcome = ToolOutcome(
@@ -61,8 +64,9 @@ public enum ToolResult {
             denials: denials(in: object), sessionID: object["session_id"] as? String)
         let text = (object["result"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        if object["is_error"] as? Bool == true {
-            outcome.failure = text.isEmpty ? describe(subtype: object["subtype"] as? String) : text
+        let subtype = object["subtype"] as? String
+        if object["is_error"] as? Bool == true || subtype?.hasPrefix("error") == true {
+            outcome.failure = text.isEmpty ? describe(subtype: subtype) : text
             return outcome
         }
         guard let structured = object["structured_output"] as? [String: Any] else {

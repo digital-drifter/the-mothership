@@ -59,7 +59,8 @@ public enum SidebarBuilder {
 
     /// `now` is epoch seconds, compared with each pane's `lastActivity`.
     public static func build(
-        config: MothershipConfig, panes: [PaneInfo], now: Int = 0, newCounts: [String: Int] = [:]
+        config: MothershipConfig, panes: [PaneInfo], now: Int = 0, newCounts: [String: Int] = [:],
+        workingTools: Set<String> = []
     ) -> [ProjectSection] {
         let busy = Set(panes.filter { pane in
             guard pane.kind == .agent, !pane.isDead, let last = pane.lastActivity else { return false }
@@ -72,15 +73,17 @@ public enum SidebarBuilder {
             }
             if !section.isOrphan, let project = config.projects.first(where: { $0.slug == section.id }) {
                 section.tools = toolRows(
-                    scope: .project(project.slug), tools: project.tools, panes: panes, newCounts: newCounts)
+                    scope: .project(project.slug), tools: project.tools, panes: panes, newCounts: newCounts,
+                    working: workingTools)
             }
             return section
         }
     }
 
-    /// One row per tool. `newCounts` is each tool's number of result items not yet dismissed, by `ToolRef.id`.
+    /// One row per tool. `newCounts` is each tool's number of result items not yet dismissed, by `ToolRef.id`;
+    /// `working` names the tools with a run under way, which shows before (and after) their session is listed.
     public static func toolRows(
-        scope: ToolScope, tools: [ToolConfig], panes: [PaneInfo], newCounts: [String: Int]
+        scope: ToolScope, tools: [ToolConfig], panes: [PaneInfo], newCounts: [String: Int], working: Set<String> = []
     ) -> [ToolRow] {
         let scoped = panes.filter { $0.kind == .tool && $0.project == scope.projectID }
         return tools.map { tool in
@@ -89,7 +92,8 @@ public enum SidebarBuilder {
             // A background run's pane shows nothing (its output goes to a file), so only sessions are listed.
             let sessions = tool.mode == .session ? mine.sorted(by: ordered).map { item(from: $0, orphan: false) } : []
             return ToolRow(
-                ref: ref, name: tool.name, mode: tool.mode, isRunning: mine.contains { !$0.isDead },
+                ref: ref, name: tool.name, mode: tool.mode,
+                isRunning: mine.contains { !$0.isDead } || working.contains(ref.id),
                 newCount: newCounts[ref.id] ?? 0, sessions: sessions)
         }
     }

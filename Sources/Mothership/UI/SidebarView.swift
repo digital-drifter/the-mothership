@@ -468,6 +468,7 @@ struct SidebarView: View {
             let gone = !state.sections.contains { $0.id == section.id && !$0.isOrphan }
             if gone, let selection = navigation.selection, owned.contains(selection) { navigation.selection = nil }
             if gone, changes.projectSlug == section.id { changes.close() }
+            if gone, navigation.selection?.hasPrefix("tool:\(section.id):") == true { navigation.selection = nil }
         }
     }
 

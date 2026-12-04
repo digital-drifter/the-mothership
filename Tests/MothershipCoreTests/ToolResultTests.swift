@@ -43,6 +43,15 @@ struct ToolResultTests {
         #expect(outcome.costUSD == 0.2)
     }
 
+    @Test func testAnErrorSubtypeIsAFailureEvenWhenNotFlagged() -> Void {
+        let outcome = parse(#"{"subtype":"error_max_turns","is_error":false}"#)
+        #expect(outcome.failure == "Stopped after reaching the turn limit.")
+    }
+
+    @Test func testAMissingFolderIsNamed() -> Void {
+        #expect(parse("", exitCode: 97).failure == "The tool's folder was not found.")
+    }
+
     @Test func testAnErrorWithTextShowsTheText() -> Void {
         let outcome = parse(#"{"subtype":"error_during_execution","is_error":true,"result":"Credit balance is too low"}"#)
         #expect(outcome.failure == "Credit balance is too low")
@@ -59,7 +68,7 @@ struct ToolResultTests {
     }
 
     @Test func testNoOutputAndNothingPrinted() -> Void {
-        #expect(parse("", exitCode: 97).failure == "Claude Code produced no result (exit code 97).")
+        #expect(parse("", exitCode: 3).failure == "Claude Code produced no result (exit code 3).")
     }
 
     @Test func testGarbageIsAFailure() -> Void {

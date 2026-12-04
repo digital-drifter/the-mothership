@@ -166,6 +166,74 @@ struct AppStateToolsTests {
         #expect(state.toolRuns[appRef.id]?.first?.failure == "The run ended without a result.")
     }
 
+    @Test func testAResultLeftOnDiskIsReadEvenWhenTheSessionIsGone() async throws -> Void {
+        // The app was closed while the run finished, and the tmux server is gone when it reopens.
+        let tmux = FakeTmux()
+        let clock = TestClock(seconds: 1_800_000_000)
+        let (state, _) = try makeState(tmux: tmux, now: { clock.date })
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        let run = try #require(state.toolRuns[appRef.id]?.first)
+        let result = #"{"is_error":false,"total_cost_usd":0.03,"structured_output":{"summary":"Kept.","items":[{"title":"A","body":"b"}]}}"#
+        try Data(result.utf8).write(to: state.toolRunDirectory(appRef, run: run.id).appendingPathComponent("result.json"))
+
+        clock.seconds += 60
+        await state.refresh()
+
+        let finished = try #require(state.toolRuns[appRef.id]?.first)
+        #expect(finished.failure == nil)
+        #expect(finished.summary == "Kept.")
+        #expect(finished.costUSD == 0.03)
+    }
+
+    @Test func testAnEndedSessionOfASessionToolIsLeftForTheUser() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(mode: .session), scope: .app)
+        let session = try #require(await state.runTool(appRef, input: nil))
+        let ended = PaneInfo(
+            sessionName: session, paneID: "%3", pid: 0, created: 5, isDead: true, deadStatus: 0,
+            project: "_app", kind: .tool, name: "Triage", template: "triage/\(session.suffix(22))")
+        await tmux.script([[ended]])
+        await state.refresh()
+        #expect(await !tmux.calls.contains(["kill-session", "-t", SessionName.target(session)]))
+        #expect(state.appTools.first?.sessions.map(\.id) == [session])
+    }
+
+    @Test func testAToolShowsAsWorkingFromTheMomentItStarts() async throws -> Void {
+        let (state, _) = try makeState(tmux: FakeTmux())
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        // No session is listed yet, but the run is under way.
+        #expect(state.appTools.first?.isRunning == true)
+    }
+
+    @Test func testOnlyTheNewestRunsStayInMemory() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        for _ in 0..<(ToolRunStore.defaultKeeping + 3) {
+            await state.runTool(appRef, input: nil)
+            await state.stopTool(appRef)
+        }
+        #expect(state.toolRuns[appRef.id]?.count == ToolRunStore.defaultKeeping)
+    }
+
+    @Test func testRemovingAProjectForgetsItsToolRuns() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        let ref = try #require(state.saveTool(tool(), scope: .project("es")))
+        await state.runTool(ref, input: nil)
+        await state.stopTool(ref)
+        let folder = state.toolRunDirectory(ref, run: try #require(state.toolRuns[ref.id]?.first).id)
+        #expect(FileManager.default.fileExists(atPath: folder.path))
+
+        await state.removeProject(slug: "es")
+
+        #expect(state.toolRuns[ref.id] == nil)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
     @Test func testDismissingHidesAnItemForGood() async throws -> Void {
         let tmux = FakeTmux()
         let (state, _) = try makeState(tmux: tmux)
@@ -227,8 +295,15 @@ struct AppStateToolsTests {
         state.saveTool(tool(), scope: .app)
         await state.runTool(appRef, input: nil)
 
+        let pane = toolPane(state, ref: appRef, dead: false)
+        let folder = state.toolRunDirectory(appRef, run: try #require(state.toolRuns[appRef.id]?.first).id)
+        await tmux.script([[pane], []])
+        await state.refresh()
+
         await state.deleteTool(appRef)
 
+        #expect(await tmux.calls.contains(["kill-session", "-t", SessionName.target(pane.sessionName)]))
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
         #expect(state.appTools.isEmpty)
         #expect(store.load().config.tools.isEmpty)
         #expect(state.toolRuns[appRef.id] == nil)

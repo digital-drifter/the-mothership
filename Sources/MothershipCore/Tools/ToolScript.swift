@@ -26,6 +26,8 @@ public enum ToolScript {
         if tool.mode == .background {
             // dontAsk: anything the tool's rules don't allow is refused, never asked about.
             flags += ["-p", "--output-format json", "--json-schema \(quote(resultSchema))", "--permission-mode dontAsk"]
+            // Only the user's own Claude Code settings apply; a project's settings can't widen an unattended run.
+            flags.append("--setting-sources user")
             flags.append("--max-turns \(tool.maxTurns)")
             if let budget = tool.maxBudgetUSD { flags.append("--max-budget-usd \(budget)") }
         }
