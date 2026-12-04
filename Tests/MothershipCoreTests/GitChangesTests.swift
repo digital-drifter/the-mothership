@@ -312,6 +312,22 @@ struct GitChangesTests {
         #expect(!FileManager.default.fileExists(atPath: marker))
     }
 
+    @Test func testGitIsNotRunInsideASubmodule() async throws -> Void {
+        let inner = try TestRepo()
+        try inner.write("lib.txt", "a\n")
+        inner.commitAll()
+        let repo = try TestRepo()
+        try repo.write("a.txt", "a\n")
+        repo.commitAll()
+        repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", inner.path, "sub")
+        repo.commitAll()
+        // Seeing this edit would take a git run inside the submodule, under the submodule's own config.
+        try repo.write("sub/lib.txt", "changed\n")
+        try repo.write("a.txt", "b\n")
+
+        #expect(files(await changes().load(path: repo.path)).map(\.path) == ["a.txt"])
+    }
+
     @Test func testUserDiffConfigDoesNotChangeTheOutput() async throws -> Void {
         let repo = try TestRepo()
         try repo.write("a.txt", "a\n")
