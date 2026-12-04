@@ -248,6 +248,24 @@ struct GitChangesTests {
         #expect(result.timedOut)
     }
 
+    @Test func testAProgramNamedInTheRepositoryConfigIsNotRun() async throws -> Void {
+        let repo = try TestRepo()
+        try repo.write("a.txt", "a\n")
+        repo.commitAll()
+        // `core.fsmonitor` names a program git runs whenever it reads the working tree.
+        let marker = repo.path + "/.git/ran"
+        let hook = repo.path + "/.git/monitor.sh"
+        try repo.write(".git/monitor.sh", "#!/bin/sh\ntouch '\(marker)'\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook)
+        repo.git("config", "core.fsmonitor", hook)
+        try repo.write("a.txt", "b\n")
+
+        let found = files(await changes().load(path: repo.path))
+
+        #expect(found.map(\.path) == ["a.txt"])
+        #expect(!FileManager.default.fileExists(atPath: marker))
+    }
+
     @Test func testUserDiffConfigDoesNotChangeTheOutput() async throws -> Void {
         let repo = try TestRepo()
         try repo.write("a.txt", "a\n")

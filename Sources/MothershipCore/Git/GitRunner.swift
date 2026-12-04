@@ -49,7 +49,8 @@ public struct GitRunner: GitRunning {
     private func runBlocking(_ args: [String], in directory: String) -> GitResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: gitPath)
-        process.arguments = ["--no-optional-locks"] + args
+        // fsmonitor off: a repository's own config could otherwise name a program for git to run.
+        process.arguments = ["--no-optional-locks", "-c", "core.fsmonitor=false"] + args
         process.currentDirectoryURL = URL(fileURLWithPath: directory)
         process.environment = Self.environment(from: ProcessInfo.processInfo.environment)
         let stdout = Pipe()
