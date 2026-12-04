@@ -52,6 +52,39 @@ public enum ToolPermissions {
         "php", "osascript", "ssh",
     ]
 
+    /// Programs that only look at things. Only these are suggested without a caution: a list of what is
+    /// known to be harmless holds up better than a list of what is known to be dangerous.
+    static let lookers: Set<String> = [
+        "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq", "cut", "tr", "diff",
+        "file", "stat", "du", "df", "ps", "pwd", "whoami", "date", "echo", "printf", "basename", "dirname",
+        "which", "tree", "jq",
+    ]
+
+    /// Words in a connector tool's name that mean it sends or changes something.
+    static let actingWords = [
+        "send", "post", "create", "update", "delete", "remove", "add", "write", "schedule", "upload", "edit",
+        "set", "move", "archive", "invite", "reply", "complete", "trash", "share", "merge", "close", "run", "exec",
+    ]
+
+    /// What to warn about before allowing every use of this program, or nil for one that only looks.
+    static func caution(forProgram program: String) -> String? {
+        var name = program.lowercased()
+        // "python3.11" is still python.
+        while let last = name.last, last.isNumber || last == "." { name.removeLast() }
+        if wrappers.contains(name) || wrappers.contains(program.lowercased()) {
+            return "\(program) runs other programs, so this allows almost anything."
+        }
+        return lookers.contains(program) ? nil : "Check what \(program) can do before allowing every use of it."
+    }
+
+    /// What to warn about before allowing this whole tool, or nil for a connector tool that only reads.
+    static func caution(forTool tool: String) -> String? {
+        let parts = tool.components(separatedBy: "__")
+        guard parts.count >= 3, parts[0] == "mcp" else { return "This allows every use of \(tool)." }
+        let words = parts[2...].joined(separator: "_").lowercased().split(separator: "_")
+        return words.contains { actingWords.contains(String($0)) } ? "This looks like it sends or changes something." : nil
+    }
+
     /// The rules of the suggestions that are safe to allow in one go: the ones without a caution.
     public static func safeRules(in suggestions: [RuleSuggestion]) -> [String] {
         suggestions.filter { $0.caution == nil }.map(\.rule)
@@ -88,19 +121,26 @@ public enum ToolPermissions {
                     .map { program in
                         RuleSuggestion(
                             rule: "Bash(\(program) *)", label: "Run \(program)", attempt: command,
-                            caution: wrappers.contains(program)
-                                ? "\(program) runs other programs, so this allows almost anything." : nil)
+                            caution: caution(forProgram: program))
                     }
             } else if denial.hasPrefix("Read: ") {
                 let path = String(denial.dropFirst("Read: ".count))
                 // In a rule an absolute path starts with two slashes; one slash means the project folder.
                 let rule = path.hasPrefix("/") ? "Read(/\(path))" : "Read(\(path))"
-                let isPlainPath = !path.contains { "(),*".contains($0) || $0.isNewline }
-                found = !isPlainPath || allowed.contains(rule)
-                    ? [] : [RuleSuggestion(rule: rule, label: "Read \(path)", attempt: path)]
+                // Nothing that is a pattern character in a rule; such a path can't be offered safely.
+                let isPlainPath = !path.contains { "(),*?[]!\\".contains($0) || $0.isNewline }
+                let isFolder = path.hasSuffix("/") || path == "~" || path == "."
+                found = !isPlainPath || allowed.contains(rule) ? [] : [
+                    RuleSuggestion(
+                        rule: rule, label: "Read \(path)", attempt: path,
+                        caution: isFolder ? "This is a folder, so it allows reading everything inside it." : nil),
+                ]
             } else if !denial.contains(": ") {
-                found = !isPlainName(denial, extra: "_-") || covers(allowed, tool: denial)
-                    ? [] : [RuleSuggestion(rule: denial, label: label(forTool: denial), attempt: denial)]
+                // A bare "Bash" would allow every command, so it is never offered at all.
+                found = denial == "Bash" || !isPlainName(denial, extra: "_-") || covers(allowed, tool: denial) ? [] : [
+                    RuleSuggestion(
+                        rule: denial, label: label(forTool: denial), attempt: denial, caution: caution(forTool: denial)),
+                ]
             } else {
                 found = []
             }

@@ -43,11 +43,42 @@ struct ToolPermissionsTests {
     @Test func testProgramsThatRunOtherProgramsCarryAWarning() -> Void {
         let suggestions = ToolPermissions.suggestions(
             denials: ["Bash: env FOO=1 python3 x.py | grep ok; sudo ls; bash -c 'rm -rf x'; xargs rm"], allowed: [])
-        let cautioned = suggestions.filter { $0.caution != nil }.map(\.rule)
+        let cautioned = suggestions.filter { $0.caution?.contains("runs other programs") == true }.map(\.rule)
         #expect(cautioned == ["Bash(env *)", "Bash(sudo *)", "Bash(bash *)", "Bash(xargs *)"])
         #expect(suggestions.first { $0.rule == "Bash(grep *)" }?.caution == nil)
         // "Allow All" never includes them.
         #expect(ToolPermissions.safeRules(in: suggestions) == ["Bash(grep *)"])
+    }
+
+    @Test func testOnlyProgramsKnownToJustLookAreFreeOfWarnings() -> Void {
+        let suggestions = ToolPermissions.suggestions(
+            denials: ["Bash: ls ~ | grep x | head -2; Python3.11 x.py; BASH -c y; mystery --flag; sed -i s/a/b/ f"], allowed: [])
+        let clean = suggestions.filter { $0.caution == nil }.map(\.rule)
+        #expect(clean == ["Bash(ls *)", "Bash(grep *)", "Bash(head *)"])
+        #expect(suggestions.first { $0.rule == "Bash(Python3.11 *)" }?.caution?.contains("runs other programs") == true)
+        #expect(suggestions.first { $0.rule == "Bash(BASH *)" }?.caution?.contains("runs other programs") == true)
+        #expect(suggestions.first { $0.rule == "Bash(mystery *)" }?.caution != nil)
+        #expect(suggestions.first { $0.rule == "Bash(sed *)" }?.caution != nil)
+    }
+
+    @Test func testBroadOrOddReadRulesAreWarnedAboutOrDropped() -> Void {
+        let suggestions = ToolPermissions.suggestions(
+            denials: ["Read: /etc/hosts", "Read: /Users/x/", "Read: /", "Read: ~", "Read: /tmp/a[b]", "Read: /tmp/q?", "Read: /tmp/!x", "Read: /tmp/b\\c"],
+            allowed: [])
+        #expect(suggestions.map(\.rule) == ["Read(//etc/hosts)", "Read(//Users/x/)", "Read(//)", "Read(~)"])
+        #expect(suggestions.map { $0.caution == nil } == [true, false, false, false])
+    }
+
+    @Test func testWholeToolsAndToolsThatSendAreNeverAllowedInBulk() -> Void {
+        let suggestions = ToolPermissions.suggestions(
+            denials: [
+                "Bash", "Write", "WebFetch", "mcp__claude_ai_Slack__slack_read_channel",
+                "mcp__claude_ai_Slack__slack_send_message", "mcp__x__delete_record", "mcp__x__create_thing",
+            ], allowed: [])
+        // A bare Bash rule would allow every command, so it is never offered.
+        #expect(!suggestions.contains { $0.rule == "Bash" })
+        #expect(ToolPermissions.safeRules(in: suggestions) == ["mcp__claude_ai_Slack__slack_read_channel"])
+        #expect(suggestions.first { $0.rule == "mcp__claude_ai_Slack__slack_send_message" }?.caution != nil)
     }
 
     @Test func testASuggestionShowsTheCallItCameFrom() -> Void {
