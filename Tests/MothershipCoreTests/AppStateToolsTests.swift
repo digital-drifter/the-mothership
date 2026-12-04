@@ -339,6 +339,96 @@ struct AppStateToolsTests {
         #expect(announced.map(\.count) == [2, 1])
     }
 
+    @Test func testTheSameThingWithoutAnIDIsAnnouncedOnce() async throws -> Void {
+        let tmux = FakeTmux()
+        let clock = TestClock(seconds: 1_800_000_000)
+        let (state, _) = try makeState(tmux: tmux, now: { clock.date })
+        var every5 = tool()
+        every5.intervalMinutes = 5
+        state.saveTool(every5, scope: .app)
+        var announced: [Int] = []
+        state.onToolItems = { _, _, count in announced.append(count) }
+
+        for _ in 0..<3 {
+            await state.runDueTools()
+            try await finish(state, tmux, ref: appRef, items: #"{"title":"Disk is 91% full","body":"On the main volume."}"#)
+            clock.seconds += 400
+        }
+
+        #expect(announced == [1])
+        #expect(state.inbox(for: appRef).count == 1)
+    }
+
+    @Test func testAnUnattendedStartThatFailsIsNotRetriedEveryTick() async throws -> Void {
+        let tmux = FakeTmux()
+        let clock = TestClock(seconds: 1_800_000_000)
+        var folderOK = false
+        let (state, _) = try makeState(tmux: tmux, directoryExists: { _ in folderOK }, now: { clock.date })
+        var every5 = tool()
+        every5.intervalMinutes = 5
+        let ref = try #require(state.saveTool(every5, scope: .project("es")))
+
+        for _ in 0..<5 {
+            await state.runDueTools()
+            clock.seconds += 1
+        }
+
+        // One recorded failure, no banner raised again and again.
+        #expect(state.toolRuns[ref.id]?.count == 1)
+        #expect(state.toolRuns[ref.id]?.first?.failure?.contains("Folder not found") == true)
+        #expect(state.actionError == nil)
+        #expect(await newSessionCalls(tmux).isEmpty)
+
+        folderOK = true
+        clock.seconds += 300
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).count == 1)
+    }
+
+    @Test func testAToolThatKeepsFailingByItselfIsPaused() async throws -> Void {
+        let tmux = FakeTmux()
+        let clock = TestClock(seconds: 1_800_000_000)
+        let (state, _) = try makeState(tmux: tmux, now: { clock.date })
+        var every5 = tool()
+        every5.intervalMinutes = 5
+        state.saveTool(every5, scope: .app)
+
+        for round in 1...3 {
+            await state.runDueTools()
+            await tmux.script([[toolPane(state, ref: appRef, dead: true, status: 1)], []])
+            await state.refresh()
+            #expect(state.config.tools[0].isPaused == (round == 3))
+            clock.seconds += 400
+        }
+        #expect(state.actionError?.contains("paused") == true)
+
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).count == 3)
+    }
+
+    @Test func testASetTimeStartsTheToolOnce() async throws -> Void {
+        let tmux = FakeTmux()
+        // 1_800_000_000 is 2027-01-15 08:00:00 UTC; the calendar is the machine's, so aim a minute ahead.
+        let clock = TestClock(seconds: 1_800_000_000)
+        let (state, _) = try makeState(tmux: tmux, now: { clock.date })
+        let soon = Calendar.current.dateComponents([.weekday, .hour, .minute], from: clock.date.addingTimeInterval(60))
+        var timed = tool()
+        timed.times = [ScheduledTime(weekdays: [soon.weekday ?? 1], hour: soon.hour ?? 0, minute: soon.minute ?? 0)]
+        state.saveTool(timed, scope: .app)
+
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).isEmpty)
+
+        clock.seconds += 61
+        await state.runDueTools()
+        #expect(state.toolRuns[appRef.id]?.first?.trigger == .time)
+
+        try await finish(state, tmux, ref: appRef, items: "")
+        clock.seconds += 5
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).count == 1)
+    }
+
     @Test func testARunStartedByHandIsNotAnnounced() async throws -> Void {
         let tmux = FakeTmux()
         let (state, _) = try makeState(tmux: tmux)
@@ -372,7 +462,7 @@ struct AppStateToolsTests {
         await state.refresh()
         #expect(state.appTools.first?.newCount == 2)
 
-        state.dismiss("m1", in: appRef)
+        state.dismiss("id:m1", in: appRef)
         #expect(state.inbox(for: appRef).map(\.item.title) == ["B"])
         #expect(state.appTools.first?.newCount == 1)
 

@@ -17,7 +17,7 @@ struct ToolInboxTests {
         let runs = [run("r2", at: 200, [item("b", "B")]), run("r1", at: 100, [item("a", "A")])]
         let entries = ToolInbox.entries(runs: runs, dismissed: [])
         #expect(entries.map(\.item.title) == ["B", "A"])
-        #expect(entries.map(\.key) == ["b", "a"])
+        #expect(entries.map(\.key) == ["id:b", "id:a"])
         #expect(entries.map(\.runID) == ["r2", "r1"])
     }
 
@@ -28,9 +28,9 @@ struct ToolInboxTests {
 
     @Test func testDismissedItemsStayGone() -> Void {
         let runs = [run("r2", at: 200, [item("m1", "again"), item(nil, "no id")]), run("r1", at: 100, [item("m1", "first")])]
-        let entries = ToolInbox.entries(runs: runs, dismissed: ["m1"])
-        #expect(entries.map(\.key) == ["r2#1"])
-        #expect(ToolInbox.newCount(runs: runs, dismissed: ["m1", "r2#1"]) == 0)
+        let entries = ToolInbox.entries(runs: runs, dismissed: ["id:m1"])
+        #expect(entries.map(\.item.title) == ["no id"])
+        #expect(ToolInbox.newCount(runs: runs, dismissed: ["id:m1", entries[0].key]) == 0)
         #expect(ToolInbox.newCount(runs: runs, dismissed: []) == 2)
     }
 

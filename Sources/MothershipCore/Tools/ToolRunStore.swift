@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One run of a tool, as kept on disk.
@@ -37,9 +38,14 @@ public struct ToolRun: Codable, Equatable, Sendable, Identifiable {
         self.sessionID = sessionID
     }
 
-    /// What each item is remembered by once dismissed: its own id, or its place in this run.
+    /// What each item is known by, so the same thing from a later run is not shown or announced again:
+    /// its own id, or without one, what it says.
     public var itemKeys: [String] {
-        items.enumerated().map { index, item in item.id ?? "\(id)#\(index)" }
+        items.map { item in
+            if let id = item.id { return "id:\(id)" }
+            let digest = SHA256.hash(data: Data("\(item.title)\n\(item.body)".utf8))
+            return "text:" + digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        }
     }
 }
 

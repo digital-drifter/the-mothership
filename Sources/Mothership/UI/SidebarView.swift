@@ -185,7 +185,7 @@ struct SidebarView: View {
                 } icon: {
                     if tool.isRunning && tool.mode == .background {
                         ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: 12, height: 12)
-                    } else if tool.lastRunFailed {
+                    } else if tool.lastRunFailed && tool.schedule != .paused {
                         Image(systemName: "exclamationmark.triangle.fill").imageScale(.small).foregroundStyle(.orange)
                     } else {
                         Image(systemName: Self.icon(for: tool.schedule)).imageScale(.small).foregroundStyle(.secondary)
@@ -235,11 +235,10 @@ struct SidebarView: View {
 
     private static func spokenState(of tool: ToolRow) -> String {
         if tool.isRunning && tool.mode == .background { return "Working" }
-        if tool.lastRunFailed { return "Last run failed" }
         switch tool.schedule {
-        case .none: return ""
-        case .active: return "Runs by itself"
-        case .paused: return "Paused"
+        case .paused: return tool.lastRunFailed ? "Paused, last run failed" : "Paused"
+        case .active: return tool.lastRunFailed ? "Last run failed" : "Runs by itself"
+        case .none: return tool.lastRunFailed ? "Last run failed" : ""
         }
     }
 

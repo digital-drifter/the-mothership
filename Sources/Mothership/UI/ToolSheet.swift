@@ -22,8 +22,17 @@ struct ToolSheet: View {
     @State private var maxTurns: Int
     @State private var budget: String
     @State private var hasInterval: Bool
-    @State private var interval: Int
-    @State private var times: [ScheduledTime]
+    /// Text, read when saving: a number field only takes what was typed once it loses focus, which a click
+    /// on Save does not cause.
+    @State private var interval: String
+    @State private var times: [TimeRow]
+
+    /// A set time with an identity of its own, so removing one row can't leave another's controls
+    /// pointing at the wrong place.
+    private struct TimeRow: Identifiable {
+        let id = UUID()
+        var time: ScheduledTime
+    }
     @State private var problem: String?
 
     /// What the model menu offers; a tool saved with another model keeps it as an extra entry.
@@ -46,8 +55,8 @@ struct ToolSheet: View {
         _maxTurns = State(initialValue: tool.maxTurns)
         _budget = State(initialValue: tool.maxBudgetUSD.map { String($0) } ?? "")
         _hasInterval = State(initialValue: (tool.intervalMinutes ?? 0) >= 1)
-        _interval = State(initialValue: max(tool.intervalMinutes ?? 15, 1))
-        _times = State(initialValue: tool.times)
+        _interval = State(initialValue: String(max(tool.intervalMinutes ?? 15, 1)))
+        _times = State(initialValue: tool.times.map { TimeRow(time: $0) })
     }
 
     var body: some View {
@@ -124,27 +133,27 @@ struct ToolSheet: View {
             Text("Runs by itself").font(.callout.weight(.medium))
             HStack(spacing: 6) {
                 Toggle("Every", isOn: $hasInterval)
-                TextField("Minutes", value: $interval, format: .number)
+                TextField("Minutes", text: $interval)
                     .labelsHidden()
                     .frame(width: 56)
                     .disabled(!hasInterval)
-                Stepper("minutes", value: $interval, in: 1...1440)
-                    .disabled(!hasInterval)
+                Text("minutes").foregroundStyle(hasInterval ? .primary : .secondary)
             }
-            ForEach(times.indices, id: \.self) { index in
+            ForEach($times) { $row in
                 HStack(spacing: 6) {
                     Text("At")
-                    DatePicker("Time", selection: timeBinding(index), displayedComponents: .hourAndMinute)
+                    DatePicker("Time", selection: Self.clock($row.time), displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .frame(width: 90)
                     ForEach(Self.weekdays, id: \.number) { weekday in
-                        Toggle(weekday.short, isOn: weekdayBinding(index, weekday.number))
+                        Toggle(weekday.short, isOn: Self.day(weekday.number, in: $row.time))
                             .toggleStyle(.button)
                             .controlSize(.small)
                             .accessibilityLabel(weekday.name)
                     }
                     Button {
-                        times.remove(at: index)
+                        let id = row.id
+                        times.removeAll { $0.id == id }
                     } label: {
                         Image(systemName: "minus.circle")
                     }
@@ -154,7 +163,7 @@ struct ToolSheet: View {
             }
             Button("Add a Time") {
                 // Weekdays at nine, as a starting point.
-                times.append(ScheduledTime(weekdays: [2, 3, 4, 5, 6], hour: 9, minute: 0))
+                times.append(TimeRow(time: ScheduledTime(weekdays: [2, 3, 4, 5, 6], hour: 9, minute: 0)))
             }
             .controlSize(.small)
             Text("Only while Mothership is open. Every run costs what a run by hand costs, so a short interval adds up; "
@@ -172,23 +181,25 @@ struct ToolSheet: View {
         }
     }()
 
-    private func timeBinding(_ index: Int) -> Binding<Date> {
+    /// A set time's hour and minute as the date a time picker edits.
+    private static func clock(_ time: Binding<ScheduledTime>) -> Binding<Date> {
         Binding(
             get: {
-                Calendar.current.date(bySettingHour: times[index].hour, minute: times[index].minute, second: 0, of: Date()) ?? Date()
+                Calendar.current.date(
+                    bySettingHour: time.wrappedValue.hour, minute: time.wrappedValue.minute, second: 0, of: Date()) ?? Date()
             },
             set: { date in
                 let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                times[index].hour = parts.hour ?? 0
-                times[index].minute = parts.minute ?? 0
+                time.wrappedValue.hour = parts.hour ?? 0
+                time.wrappedValue.minute = parts.minute ?? 0
             })
     }
 
-    private func weekdayBinding(_ index: Int, _ weekday: Int) -> Binding<Bool> {
+    private static func day(_ weekday: Int, in time: Binding<ScheduledTime>) -> Binding<Bool> {
         Binding(
-            get: { times[index].weekdays.contains(weekday) },
+            get: { time.wrappedValue.weekdays.contains(weekday) },
             set: { isOn in
-                if isOn { times[index].weekdays.insert(weekday) } else { times[index].weekdays.remove(weekday) }
+                if isOn { time.wrappedValue.weekdays.insert(weekday) } else { time.wrappedValue.weekdays.remove(weekday) }
             })
     }
 
@@ -249,6 +260,19 @@ struct ToolSheet: View {
             problem = "The spending limit must be a number above zero, or blank."
             return
         }
+        // Never guessed: a mistyped interval that was quietly "corrected" could run far more often than meant.
+        var minutes: Int?
+        if mode == .background, hasInterval {
+            guard let typed = Int(interval.trimmingCharacters(in: .whitespaces)), (1...1440).contains(typed) else {
+                problem = "The interval must be a whole number of minutes from 1 to 1440."
+                return
+            }
+            minutes = typed
+        }
+        if mode == .background, times.contains(where: { $0.time.weekdays.isEmpty }) {
+            problem = "Pick at least one day for each set time, or remove it."
+            return
+        }
         var tool = editing ?? ToolConfig(slug: "", name: name, instructions: instructions)
         tool.name = name
         tool.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -261,8 +285,8 @@ struct ToolSheet: View {
         tool.maxTurns = maxTurns
         tool.maxBudgetUSD = limit.isEmpty ? nil : Double(limit)
         // A live session needs someone at it, so only a background tool keeps a schedule.
-        tool.intervalMinutes = mode == .background && hasInterval ? min(max(interval, 1), 1440) : nil
-        tool.times = mode == .background ? times.filter { !$0.weekdays.isEmpty } : []
+        tool.intervalMinutes = minutes
+        tool.times = mode == .background ? times.map(\.time) : []
         guard let ref = state.saveTool(tool, scope: scope) else {
             problem = state.actionError
             state.actionError = nil

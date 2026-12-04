@@ -110,6 +110,7 @@ extension AppState {
         defer { startingTools.remove(ref.id) }
 
         let started = now()
+        let errorBefore = actionError
         let run = ToolRunStore.newRunID(at: started)
         let folder = toolRunDirectory(ref, run: run)
         let typed = input.map(Self.trimmed).flatMap { $0.isEmpty ? nil : $0 }
@@ -124,11 +125,21 @@ extension AppState {
             let script = ToolScript.make(
                 tool: tool, runDirectory: folder.path, workingDirectory: workingDirectory, claude: claudeCommand)
             try Data(script.utf8).write(to: folder.appendingPathComponent(ToolScript.scriptFile))
-        } catch let error as ToolStartError {
-            actionError = error.message
-            return nil
         } catch {
-            actionError = "Could not prepare the run: \(error.localizedDescription)"
+            let message = (error as? ToolStartError)?.message ?? "Could not prepare the run: \(error.localizedDescription)"
+            guard trigger != .manual, isBackground else {
+                actionError = message
+                return nil
+            }
+            // Nobody asked for this run just now, so no banner; and it is recorded, or the schedule would
+            // try again on every tick.
+            actionError = errorBefore
+            let failed = ToolRun(
+                id: run, startedAt: started, finishedAt: started, trigger: trigger, input: nil, failure: message,
+                summary: "", items: [], costUSD: nil, denials: [], sessionID: nil)
+            store(failed, for: ref)
+            pauseIfFailingRepeatedly(ref)
+            rebuildSections()
             return nil
         }
 
@@ -182,6 +193,8 @@ extension AppState {
         let running = Set(toolRuns.filter { $0.value.contains { $0.finishedAt == nil } }.keys).union(startingTools)
         for (ref, trigger) in ToolScheduler.due(
             tools: tools, lastStart: lastStart, running: running, previousTick: previous, now: moment) {
+            // Starting the tools before this one took a moment; it may have been paused or deleted since.
+            guard let current = config.tool(ref.slug, in: ref.scope), !current.isPaused else { continue }
             await runTool(ref, input: nil, trigger: trigger)
         }
     }
@@ -317,6 +330,21 @@ extension AppState {
         if record.trigger != .manual, fresh > 0, let name = config.tool(ref.slug, in: ref.scope)?.name {
             onToolItems?(ref, name, fresh)
         }
+        if record.trigger != .manual, record.failure != nil { pauseIfFailingRepeatedly(ref) }
+    }
+
+    /// Unattended runs that fail this many times in a row pause the tool's schedule.
+    static let failuresBeforePause = 3
+
+    /// A tool that keeps failing by itself would keep spending (or keep trying) with nobody looking, so
+    /// its schedule is paused and the user is told once.
+    private func pauseIfFailingRepeatedly(_ ref: ToolRef) -> Void {
+        let latest = (toolRuns[ref.id] ?? []).filter { $0.finishedAt != nil }.prefix(Self.failuresBeforePause)
+        guard latest.count == Self.failuresBeforePause, latest.allSatisfy({ $0.trigger != .manual && $0.failure != nil }),
+              let tool = config.tool(ref.slug, in: ref.scope), !tool.isPaused
+        else { return }
+        setPaused(true, for: ref)
+        actionError = "\(tool.name) was paused after \(Self.failuresBeforePause) failed runs in a row. Open it to see why."
     }
 
     /// Drops what is kept for the tools of a project that has just been removed.

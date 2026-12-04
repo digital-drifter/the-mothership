@@ -28,7 +28,8 @@ final class ToolNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.body = count == 1 ? "1 new item is waiting for you." : "\(count) new items are waiting for you."
         content.sound = .default
         content.userInfo = [Self.toolKey: tool.id]
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        // One notification per tool: a newer one replaces the older, so they don't pile up.
+        let request = UNNotificationRequest(identifier: tool.id, content: content, trigger: nil)
         Task {
             // Asked the first time there is something to say, not at launch.
             if !hasAsked {

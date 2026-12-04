@@ -102,12 +102,21 @@ struct ToolRunStoreTests {
         #expect(store.runs(tool: "t", scope: .app).map(\.id) == ["a"])
     }
 
-    @Test func testItemKeysFallBackToThePositionInTheRun() -> Void {
+    @Test func testAnItemWithoutAnIDIsKnownByWhatItSays() -> Void {
         let items = [
             ToolItem(id: "m1", title: "a", source: nil, body: "b", reply: nil, commands: []),
             ToolItem(id: nil, title: "c", source: nil, body: "d", reply: nil, commands: []),
         ]
-        let saved = run("r1", at: 1, items: items)
-        #expect(saved.itemKeys == ["m1", "r1#1"])
+        let first = run("r1", at: 1, items: items)
+        let again = run("r2", at: 2, items: [items[1]])
+        let different = run("r3", at: 3, items: [ToolItem(id: nil, title: "c", source: nil, body: "changed", reply: nil, commands: [])])
+        #expect(first.itemKeys[0] == "id:m1")
+        #expect(first.itemKeys[1].hasPrefix("text:"))
+        // The same thing reported by a later run is the same item; different words are a different one.
+        #expect(again.itemKeys == [first.itemKeys[1]])
+        #expect(different.itemKeys != again.itemKeys)
+        // An id can never collide with a key made from text.
+        let sneaky = run("r4", at: 4, items: [ToolItem(id: first.itemKeys[1], title: "x", source: nil, body: "y", reply: nil, commands: [])])
+        #expect(sneaky.itemKeys != [first.itemKeys[1]])
     }
 }
