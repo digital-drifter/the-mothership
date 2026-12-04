@@ -75,8 +75,19 @@ private struct MainView: View {
                     }
                     .clipped()
                 }
+                // The open panel is remembered like the selection, so it is back after a relaunch.
+                .task {
+                    if let slug = UserDefaults.standard.string(forKey: Self.changesProjectKey), !slug.isEmpty {
+                        changes.open(slug: slug)
+                    }
+                }
+                .onChange(of: changes.projectSlug) { _, slug in
+                    UserDefaults.standard.set(slug, forKey: Self.changesProjectKey)
+                }
         }
     }
+
+    private static let changesProjectKey = "changesProject"
 
     private var selected: (item: SidebarItem, section: ProjectSection)? {
         for section in state.sections {

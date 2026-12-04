@@ -29,9 +29,12 @@ struct ChangesPanel: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        // The shadow belongs to the backdrop alone; on the whole panel it would fall under every row too.
+        .background {
+            Rectangle().fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(0.25), radius: 8, x: -2)
+        }
         .overlay(alignment: .leading) { resizeHandle }
-        .shadow(color: .black.opacity(0.25), radius: 8, x: -2)
         // Opening the panel leaves the keyboard with the terminal; a click in the panel takes it, and
         // Escape then closes the panel.
         .contentShape(Rectangle())

@@ -50,7 +50,7 @@ public struct GitRunner: GitRunning {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: gitPath)
         // fsmonitor off: a repository's own config could otherwise name a program for git to run.
-        process.arguments = ["--no-optional-locks", "-c", "core.fsmonitor=false"] + args
+        process.arguments = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never"] + args
         process.currentDirectoryURL = URL(fileURLWithPath: directory)
         process.environment = Self.environment(from: ProcessInfo.processInfo.environment)
         let stdout = Pipe()
@@ -106,13 +106,15 @@ public struct GitRunner: GitRunning {
             truncated: truncated, timedOut: flags.timedOut)
     }
 
-    /// English messages (they are matched), no prompts, no index refresh, and no repository inherited from
+    /// English messages (they are matched), no prompts, no index refresh, no network, and no repository inherited from
     /// whatever launched the app.
     static func environment(from base: [String: String]) -> [String: String] {
         var environment = base
         for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_EXTERNAL_DIFF"] { environment[key] = nil }
         environment["GIT_OPTIONAL_LOCKS"] = "0"
         environment["GIT_TERMINAL_PROMPT"] = "0"
+        // A partial clone would otherwise fetch missing objects, through whatever its config names.
+        environment["GIT_NO_LAZY_FETCH"] = "1"
         environment["LC_ALL"] = "C"
         return environment
     }

@@ -42,6 +42,8 @@ Drag an agent, command or terminal up or down to reorder it within its group.
 
 Right-click a project's name to rename it, point it at a different folder, or remove it. Removing a project never touches its folder.
 
+**Review changes:** click the **±** icon next to a project's name to slide a panel in from the right with everything in that folder that differs from the last commit: edited, new and deleted files, as a diff with line numbers. Click a file to fold it; right-click a file or a line to copy it. The panel refreshes while it is open, never changes the repository, and lies over the terminal without resizing it. Drag its left edge to change its width, and click the icon again to close it. It needs git (Apple's developer tools or Homebrew's).
+
 ![A terminal in The Mothership](screenshots/terminal.png)
 
 Quitting with ⌘Q leaves everything running; it is all there again the next time you open the app. Use ⌥⌘Q to stop everything and quit.

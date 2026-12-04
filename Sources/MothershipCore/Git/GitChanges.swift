@@ -89,8 +89,9 @@ public struct GitChanges: Sendable {
         let listed = await git.run(
             ["config", "--show-scope", "--name-only", "-z", "--get-regexp", "^filter\\."], in: path)
         if let stopped = Self.stopped(listed) { return .failure(Stop(outcome: stopped)) }
-        // Exit code 1 means no such keys.
-        guard listed.exitCode == 0 else { return .success([]) }
+        // Exit code 1 means no such keys. Any other failure leaves the filters unknown, so nothing is diffed.
+        if listed.exitCode == 1 { return .success([]) }
+        guard listed.exitCode == 0 else { return .failure(Stop(outcome: Self.failure(listed))) }
         let fields = listed.stdout.split(separator: 0, omittingEmptySubsequences: false)
             .map { String(decoding: $0, as: UTF8.self) }
         var overrides: [String] = []

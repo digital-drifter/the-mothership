@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import MothershipCore
+@testable import MothershipCore
 
 private let gitPath = GitLocator.find(environmentPath: ProcessInfo.processInfo.environment["PATH"])
 
@@ -50,6 +50,31 @@ private final class TestRepo {
     func commitAll() -> Void {
         git("add", "-A")
         git("commit", "-q", "-m", "commit")
+    }
+}
+
+/// Answers `git config` with a failure and everything else as an empty success.
+private struct ConfigFailsGit: GitRunning {
+    func run(_ args: [String], in directory: String) async -> GitResult {
+        if args.first == "config" { return GitResult(exitCode: 128, stdout: Data(), stderr: "fatal: bad config") }
+        let isInsideCheck = args.contains("--is-inside-work-tree")
+        return GitResult(exitCode: 0, stdout: Data((isInsideCheck ? "true\n" : "").utf8), stderr: "")
+    }
+}
+
+struct GitSafetyTests {
+    @Test func testAFilterCheckThatFailsStopsTheLoad() async -> Void {
+        let outcome = await GitChanges(git: ConfigFailsGit()).load(path: "/tmp")
+        #expect(outcome == .failed("fatal: bad config"))
+    }
+
+    @Test func testGitNeverFetchesOrPrompts() -> Void {
+        let environment = GitRunner.environment(from: ["GIT_DIR": "/elsewhere", "HOME": "/home"])
+        #expect(environment["GIT_NO_LAZY_FETCH"] == "1")
+        #expect(environment["GIT_OPTIONAL_LOCKS"] == "0")
+        #expect(environment["GIT_TERMINAL_PROMPT"] == "0")
+        #expect(environment["GIT_DIR"] == nil)
+        #expect(environment["HOME"] == "/home")
     }
 }
 
