@@ -85,7 +85,9 @@ struct GitSafetyTests {
     }
 }
 
-@Suite(.enabled(if: gitPath != nil))
+/// One at a time: each test waits on git processes, and waiting on many at once uses up the few threads
+/// Swift's concurrency has on a small machine, which stalls timers in unrelated tests.
+@Suite(.enabled(if: gitPath != nil), .serialized)
 struct GitChangesTests {
     private func changes(maxUntrackedFiles: Int = 200, maxUntrackedBytes: Int = 1_000_000) -> GitChanges {
         GitChanges(
