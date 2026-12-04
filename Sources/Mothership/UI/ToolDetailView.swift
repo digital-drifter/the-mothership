@@ -46,6 +46,7 @@ struct ToolDetailView: View {
             ToolRunButton(row: row, inputLabel: tool?.inputLabel, state: state, navigation: navigation, style: .prominent)
             status
             Spacer()
+            schedule
             if state.inbox(for: ref).count > 1 {
                 Button("Dismiss All") { state.dismissAll(in: ref) }
             }
@@ -53,6 +54,44 @@ struct ToolDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+    }
+
+    /// When the tool next runs by itself, what it has cost today, and a switch for its schedule.
+    @ViewBuilder
+    private var schedule: some View {
+        if row.schedule != .none, let tool {
+            // Redrawn each minute so "next run" doesn't go stale while the view is open.
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                VStack(alignment: .trailing, spacing: 2) {
+                    if row.schedule == .paused {
+                        Text("Schedule paused").foregroundStyle(.secondary)
+                    } else if let next = ToolScheduler.nextRun(
+                        tool: tool, lastStart: runs.map(\.startedAt).max(), now: context.date) {
+                        Text(next <= context.date ? "Runs next: now" : "Runs next: \(Self.when(next, from: context.date))")
+                            .foregroundStyle(.secondary)
+                    }
+                    let spent = Self.spentToday(runs, on: context.date)
+                    if spent > 0 {
+                        Text("Today: \(spent.formatted(.currency(code: "USD").precision(.fractionLength(2))))")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout)
+            }
+            Button(row.schedule == .paused ? "Resume" : "Pause") { state.setPaused(row.schedule == .active, for: ref) }
+                .help(row.schedule == .paused ? "Let it run by itself again" : "Stop it running by itself; Run still works")
+        }
+    }
+
+    /// "10:45" today, or "Thu 09:30" on another day.
+    static func when(_ date: Date, from now: Date) -> String {
+        Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+
+    static func spentToday(_ runs: [ToolRun], on day: Date) -> Double {
+        runs.filter { Calendar.current.isDate($0.startedAt, inSameDayAs: day) }.reduce(0) { $0 + ($1.costUSD ?? 0) }
     }
 
     @ViewBuilder

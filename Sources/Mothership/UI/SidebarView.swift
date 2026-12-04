@@ -185,11 +185,13 @@ struct SidebarView: View {
                 } icon: {
                     if tool.isRunning && tool.mode == .background {
                         ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width: 12, height: 12)
+                    } else if tool.lastRunFailed {
+                        Image(systemName: "exclamationmark.triangle.fill").imageScale(.small).foregroundStyle(.orange)
                     } else {
-                        Image(systemName: "wand.and.stars").imageScale(.small).foregroundStyle(.secondary)
+                        Image(systemName: Self.icon(for: tool.schedule)).imageScale(.small).foregroundStyle(.secondary)
                     }
                 }
-                .accessibilityValue(tool.isRunning ? "Working" : "")
+                .accessibilityValue(Self.spokenState(of: tool))
                 Spacer(minLength: 0)
                 if tool.newCount > 0 {
                     Text("\(tool.newCount)")
@@ -223,6 +225,24 @@ struct SidebarView: View {
         }
     }
 
+    private static func icon(for schedule: ToolRow.Schedule) -> String {
+        switch schedule {
+        case .none: "wand.and.stars"
+        case .active: "clock"
+        case .paused: "pause.circle"
+        }
+    }
+
+    private static func spokenState(of tool: ToolRow) -> String {
+        if tool.isRunning && tool.mode == .background { return "Working" }
+        if tool.lastRunFailed { return "Last run failed" }
+        switch tool.schedule {
+        case .none: return ""
+        case .active: return "Runs by itself"
+        case .paused: return "Paused"
+        }
+    }
+
     private func newToolButton(_ scope: ToolScope) -> some View {
         Button {
             sheet = .tool(scope: scope, editing: nil)
@@ -239,10 +259,17 @@ struct SidebarView: View {
         Button("Edit\u{2026}") {
             sheet = .tool(scope: tool.ref.scope, editing: state.config.tool(tool.ref.slug, in: tool.ref.scope))
         }
+        if tool.schedule != .none {
+            Button(tool.schedule == .paused ? "Resume Its Schedule" : "Pause Its Schedule") {
+                state.setPaused(tool.schedule == .active, for: tool.ref)
+            }
+        }
         Button("Duplicate") {
             guard var copy = state.config.tool(tool.ref.slug, in: tool.ref.scope) else { return }
             copy.slug = ""
             copy.name += " copy"
+            // A copy doesn't start running by itself until the user says so.
+            copy.isPaused = copy.intervalMinutes != nil || !copy.times.isEmpty
             if let ref = state.saveTool(copy, scope: tool.ref.scope) { navigation.selection = ref.id }
         }
         Divider()

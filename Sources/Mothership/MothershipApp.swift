@@ -36,6 +36,8 @@ private struct RootView: View {
                 TmuxMissingView { Task { await launcher.launch() } }
             case .ready(let state, let terminals, let changes):
                 MainView(state: state, terminals: terminals, changes: changes, navigation: navigation)
+                    // Clicking a tool's notification shows that tool.
+                    .onAppear { launcher.notifier.onOpen = { navigation.selection = $0 } }
             }
         }
         .task { await launcher.launch() }

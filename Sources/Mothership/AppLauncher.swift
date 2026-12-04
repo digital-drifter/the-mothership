@@ -18,6 +18,8 @@ final class AppLauncher {
     /// Set once tmux is found; shared with every tmux client the app creates.
     private(set) var tmux: TmuxEnvironment?
 
+    /// Tells the user when a tool that ran by itself found something.
+    @ObservationIgnored let notifier = ToolNotifier()
     @ObservationIgnored private var started = false
     @ObservationIgnored private var refreshLoop: Task<Void, Never>?
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
@@ -71,6 +73,8 @@ final class AppLauncher {
             shell: environment["SHELL"] ?? "/bin/zsh")
         let terminals = TerminalSessionCache(tmux: tmux)
         state.onRespawn = { [weak terminals] names in terminals?.reseed(names) }
+        notifier.start()
+        state.onToolItems = { [notifier] tool, name, count in notifier.post(tool: tool, name: name, count: count) }
         self.tmux = tmux
         phase = .ready(state, terminals, Self.makeChangesModel(state, environmentPath: environment["PATH"]))
 
@@ -94,6 +98,8 @@ final class AppLauncher {
                     tolerance: RefreshPolicy.tolerance(appIsActive: isActive))
                 await state.refresh()
                 Self.prune(terminals, to: state)
+                // Tools with an interval or a set time start from here, so only while the app is open.
+                await state.runDueTools()
             }
         }
         activationObserver = NotificationCenter.default.addObserver(

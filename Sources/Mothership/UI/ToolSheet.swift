@@ -21,6 +21,9 @@ struct ToolSheet: View {
     @State private var model: String
     @State private var maxTurns: Int
     @State private var budget: String
+    @State private var hasInterval: Bool
+    @State private var interval: Int
+    @State private var times: [ScheduledTime]
     @State private var problem: String?
 
     /// What the model menu offers; a tool saved with another model keeps it as an extra entry.
@@ -42,6 +45,9 @@ struct ToolSheet: View {
         _model = State(initialValue: tool.model)
         _maxTurns = State(initialValue: tool.maxTurns)
         _budget = State(initialValue: tool.maxBudgetUSD.map { String($0) } ?? "")
+        _hasInterval = State(initialValue: (tool.intervalMinutes ?? 0) >= 1)
+        _interval = State(initialValue: max(tool.intervalMinutes ?? 15, 1))
+        _times = State(initialValue: tool.times)
     }
 
     var body: some View {
@@ -51,7 +57,7 @@ struct ToolSheet: View {
 
             field("Instructions", note: "What Claude Code should do. {{input}} is what you type when running it, "
                 + "{{last_run}} the time of the last successful run, {{now}} the current time.") {
-                editor($instructions, height: 150, monospaced: false)
+                editor($instructions, height: 120, monospaced: false)
             }
 
             Picker("When run", selection: $mode) {
@@ -94,6 +100,8 @@ struct ToolSheet: View {
                 }
             }
 
+            if mode == .background { scheduleFields }
+
             if let problem {
                 Text(problem).font(.callout).foregroundStyle(.red)
             }
@@ -107,6 +115,81 @@ struct ToolSheet: View {
         }
         .padding(20)
         .frame(width: 620)
+    }
+
+    // MARK: - Running by itself
+
+    private var scheduleFields: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Runs by itself").font(.callout.weight(.medium))
+            HStack(spacing: 6) {
+                Toggle("Every", isOn: $hasInterval)
+                TextField("Minutes", value: $interval, format: .number)
+                    .labelsHidden()
+                    .frame(width: 56)
+                    .disabled(!hasInterval)
+                Stepper("minutes", value: $interval, in: 1...1440)
+                    .disabled(!hasInterval)
+            }
+            ForEach(times.indices, id: \.self) { index in
+                HStack(spacing: 6) {
+                    Text("At")
+                    DatePicker("Time", selection: timeBinding(index), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .frame(width: 90)
+                    ForEach(Self.weekdays, id: \.number) { weekday in
+                        Toggle(weekday.short, isOn: weekdayBinding(index, weekday.number))
+                            .toggleStyle(.button)
+                            .controlSize(.small)
+                            .accessibilityLabel(weekday.name)
+                    }
+                    Button {
+                        times.remove(at: index)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove this time")
+                }
+            }
+            Button("Add a Time") {
+                // Weekdays at nine, as a starting point.
+                times.append(ScheduledTime(weekdays: [2, 3, 4, 5, 6], hour: 9, minute: 0))
+            }
+            .controlSize(.small)
+            Text("Only while Mothership is open. Every run costs what a run by hand costs, so a short interval adds up; "
+                + "the tool's view shows what it has spent today.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The days of the week in the user's order, with their calendar numbers (1 is Sunday).
+    private static let weekdays: [(number: Int, short: String, name: String)] = {
+        let calendar = Calendar.current
+        return (0..<7).map { offset in
+            let number = (calendar.firstWeekday - 1 + offset) % 7 + 1
+            return (number, calendar.veryShortWeekdaySymbols[number - 1], calendar.weekdaySymbols[number - 1])
+        }
+    }()
+
+    private func timeBinding(_ index: Int) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: times[index].hour, minute: times[index].minute, second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                times[index].hour = parts.hour ?? 0
+                times[index].minute = parts.minute ?? 0
+            })
+    }
+
+    private func weekdayBinding(_ index: Int, _ weekday: Int) -> Binding<Bool> {
+        Binding(
+            get: { times[index].weekdays.contains(weekday) },
+            set: { isOn in
+                if isOn { times[index].weekdays.insert(weekday) } else { times[index].weekdays.remove(weekday) }
+            })
     }
 
     private var modelChoices: [(String, String)] {
@@ -177,6 +260,9 @@ struct ToolSheet: View {
         tool.model = model
         tool.maxTurns = maxTurns
         tool.maxBudgetUSD = limit.isEmpty ? nil : Double(limit)
+        // A live session needs someone at it, so only a background tool keeps a schedule.
+        tool.intervalMinutes = mode == .background && hasInterval ? min(max(interval, 1), 1440) : nil
+        tool.times = mode == .background ? times.filter { !$0.weekdays.isEmpty } : []
         guard let ref = state.saveTool(tool, scope: scope) else {
             problem = state.actionError
             state.actionError = nil
