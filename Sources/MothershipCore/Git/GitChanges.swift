@@ -69,7 +69,7 @@ public struct GitChanges: Sendable {
                 "-c", "core.quotePath=false", "-c", "diff.autoRefreshIndex=false", "diff", base, "--no-color", "--no-ext-diff", "--no-textconv",
                 // A submodule's own edits would be found by running git inside it, under its config; only
                 // a change of the commit it points at is shown.
-                "--ignore-submodules=dirty",
+                "--ignore-submodules=dirty", "--submodule=short",
                 "--find-renames", "--unified=3", "--relative", "--src-prefix=a/", "--dst-prefix=b/",
             ], in: path)
         if let stopped = Self.stopped(diff) { return stopped }

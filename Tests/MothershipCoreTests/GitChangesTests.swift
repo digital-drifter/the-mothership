@@ -7,6 +7,7 @@ private let gitPath = GitLocator.find(environmentPath: ProcessInfo.processInfo.e
 /// A throwaway git repository in the temporary folder.
 private final class TestRepo {
     let url: URL
+    private var ownsFolder = true
 
     init(initialize: Bool = true) throws {
         url = FileManager.default.temporaryDirectory.appendingPathComponent("ms-git-\(UUID().uuidString)")
@@ -14,8 +15,14 @@ private final class TestRepo {
         if initialize { git("init", "-q") }
     }
 
+    /// An existing repository inside another test repository, which owns the folder.
+    init(at url: URL) throws {
+        self.url = url
+        ownsFolder = false
+    }
+
     deinit {
-        try? FileManager.default.removeItem(at: url)
+        if ownsFolder { try? FileManager.default.removeItem(at: url) }
     }
 
     var path: String { url.path }
@@ -326,6 +333,23 @@ struct GitChangesTests {
         try repo.write("a.txt", "b\n")
 
         #expect(files(await changes().load(path: repo.path)).map(\.path) == ["a.txt"])
+    }
+
+    @Test func testASubmoduleThatMovedIsOneEntryWhateverTheConfigAsksFor() async throws -> Void {
+        let inner = try TestRepo()
+        try inner.write("lib.txt", "a\n")
+        inner.commitAll()
+        let repo = try TestRepo()
+        repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", inner.path, "sub")
+        repo.commitAll()
+        // The submodule now points at a new commit, and the config asks git to diff inside it.
+        let sub = try TestRepo(at: repo.url.appendingPathComponent("sub"))
+        try sub.write("lib.txt", "b\n")
+        sub.commitAll()
+        repo.git("config", "diff.submodule", "diff")
+        repo.git("config", "submodule.recurse", "true")
+
+        #expect(files(await changes().load(path: repo.path)).map(\.path) == ["sub"])
     }
 
     @Test func testUserDiffConfigDoesNotChangeTheOutput() async throws -> Void {
