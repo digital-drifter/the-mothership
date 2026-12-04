@@ -6,6 +6,10 @@ public struct MothershipConfig: Codable, Equatable, Sendable {
     /// Ids of the catalogue agents offered in every project's New Agent menu.
     public var enabledAgents: [String]
     public var projects: [ProjectConfig]
+    /// Tools that belong to the app as a whole, not to one project.
+    public var tools: [ToolConfig] = []
+    /// SSH tunnels that tools can use.
+    public var connections: [ConnectionConfig] = []
 
     /// What the app starts with when there is no file: the default enabled agents and no projects.
     public static var empty: MothershipConfig {
@@ -19,7 +23,7 @@ public struct MothershipConfig: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, enabledAgents, projects
+        case version, enabledAgents, projects, tools, connections
     }
 
     public init(from decoder: Decoder) throws {
@@ -27,6 +31,8 @@ public struct MothershipConfig: Codable, Equatable, Sendable {
         version = try container.decode(Int.self, forKey: .version)
         enabledAgents = try container.decodeIfPresent([String].self, forKey: .enabledAgents) ?? AgentCatalog.defaultEnabled
         projects = try container.decode([ProjectConfig].self, forKey: .projects)
+        tools = try container.decodeIfPresent([ToolConfig].self, forKey: .tools) ?? []
+        connections = try container.decodeIfPresent([ConnectionConfig].self, forKey: .connections) ?? []
     }
 }
 
@@ -41,6 +47,8 @@ public struct ProjectConfig: Codable, Equatable, Sendable {
     public var agentOrder: [String]
     /// Session names of terminals in the order the user arranged them. Sessions not listed come after, oldest first.
     public var terminalOrder: [String]
+    /// Tools that run in this project's folder.
+    public var tools: [ToolConfig] = []
 
     public init(
         slug: String, name: String, path: String, commands: [CommandConfig],
@@ -55,7 +63,7 @@ public struct ProjectConfig: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case slug, name, path, commands, agentOrder, terminalOrder
+        case slug, name, path, commands, agentOrder, terminalOrder, tools
     }
 
     public init(from decoder: Decoder) throws {
@@ -66,6 +74,7 @@ public struct ProjectConfig: Codable, Equatable, Sendable {
         commands = try container.decode([CommandConfig].self, forKey: .commands)
         agentOrder = try container.decodeIfPresent([String].self, forKey: .agentOrder) ?? []
         terminalOrder = try container.decodeIfPresent([String].self, forKey: .terminalOrder) ?? []
+        tools = try container.decodeIfPresent([ToolConfig].self, forKey: .tools) ?? []
     }
 
     /// Where `command` runs: the project folder, or the command's own directory (relative to the project
