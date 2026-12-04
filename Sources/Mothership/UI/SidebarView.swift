@@ -21,17 +21,21 @@ struct SidebarView: View {
     var body: some View {
         List(selection: $navigation.selection) {
             ForEach(state.sections) { section in
-                Section(isExpanded: expansion(of: section.id)) {
-                    rows(for: section)
+                // Not `Section(isExpanded:)`: its arrow only shows while the pointer is over the header.
+                // The header draws its own, so it is always there next to the changes icon.
+                Section {
+                    if navigation.isExpanded(section.id) { rows(for: section) }
                 } header: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         Text(section.name).opacity(section.isOrphan ? 0.5 : 1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if !section.isOrphan { changesButton(section) }
+                        expansionButton(section)
                     }
                     .contentShape(Rectangle())
                     .contextMenu { if !section.isOrphan { projectMenu(section) } }
                 }
+                .collapsible(false)
             }
         }
         .listStyle(.sidebar)
@@ -203,6 +207,25 @@ struct SidebarView: View {
         return { source, destination in
             state.move(kind: kind, projectSlug: section.id, shown: shown.map(\.id), from: source, to: destination)
         }
+    }
+
+    /// Folds or unfolds the project's rows.
+    private func expansionButton(_ section: ProjectSection) -> some View {
+        let isExpanded = navigation.isExpanded(section.id)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) { navigation.setExpanded(!isExpanded, for: section.id) }
+        } label: {
+            Image(systemName: "chevron.right")
+                .imageScale(.small)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .frame(width: 14, height: 14)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(isExpanded ? "Collapse" : "Expand")
+        .accessibilityLabel("\(isExpanded ? "Collapse" : "Expand") \(section.name)")
     }
 
     /// Opens the project's changes panel, or closes it when it is already showing this project.
@@ -393,12 +416,6 @@ struct SidebarView: View {
                 await state.relaunch(sessionName: item.id)
             }
         }
-    }
-
-    private func expansion(of projectID: String) -> Binding<Bool> {
-        Binding(
-            get: { navigation.isExpanded(projectID) },
-            set: { navigation.setExpanded($0, for: projectID) })
     }
 
     private func isPresented<Value>(_ item: Binding<Value?>) -> Binding<Bool> {
