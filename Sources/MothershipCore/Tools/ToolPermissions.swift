@@ -10,6 +10,8 @@ public struct RuleSuggestion: Identifiable, Equatable, Sendable {
     public var attempt: String
     /// Set when the rule allows far more than it looks like.
     public var caution: String?
+    /// True only for a connector tool that plainly just reads; only these are allowed several at a time.
+    public var isBulkSafe = false
 
     public var id: String { rule }
 }
@@ -55,10 +57,13 @@ public enum ToolPermissions {
     /// Programs that only look at things. Only these are suggested without a caution: a list of what is
     /// known to be harmless holds up better than a list of what is known to be dangerous.
     static let lookers: Set<String> = [
-        "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq", "cut", "tr", "diff",
+        "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "wc", "uniq", "cut", "tr", "diff",
         "file", "stat", "du", "df", "ps", "pwd", "whoami", "date", "echo", "printf", "basename", "dirname",
-        "which", "tree", "jq",
+        "which", "jq",
     ]
+
+    /// Words in a connector tool's name that mean it reads.
+    static let readingWords: Set<String> = ["read", "get", "list", "search", "find", "view", "fetch", "lookup", "show"]
 
     /// Words in a connector tool's name that mean it sends or changes something.
     static let actingWords = [
@@ -77,17 +82,35 @@ public enum ToolPermissions {
         return lookers.contains(program) ? nil : "Check what \(program) can do before allowing every use of it."
     }
 
-    /// What to warn about before allowing this whole tool, or nil for a connector tool that only reads.
+    /// What to warn about before allowing this whole tool, or nil for a connector tool that plainly just
+    /// reads. Fails closed: a name that doesn't say it reads is warned about.
     static func caution(forTool tool: String) -> String? {
         let parts = tool.components(separatedBy: "__")
         guard parts.count >= 3, parts[0] == "mcp" else { return "This allows every use of \(tool)." }
-        let words = parts[2...].joined(separator: "_").lowercased().split(separator: "_")
-        return words.contains { actingWords.contains(String($0)) } ? "This looks like it sends or changes something." : nil
+        let words = Self.words(in: parts[2...].joined(separator: "_"))
+        if words.contains(where: { actingWords.contains($0) }) { return "This looks like it sends or changes something." }
+        return words.contains(where: { readingWords.contains($0) }) ? nil : "Check what this tool does before allowing it."
     }
 
-    /// The rules of the suggestions that are safe to allow in one go: the ones without a caution.
+    /// "read_channel", "searchUsers" and "list-items" as lowercase words.
+    static func words(in name: String) -> [String] {
+        var words: [String] = [""]
+        for character in name {
+            if character == "_" || character == "-" || character == " " {
+                words.append("")
+            } else if character.isUppercase, words.last?.last?.isLowercase == true {
+                words.append(character.lowercased())
+            } else {
+                words[words.count - 1] += character.lowercased()
+            }
+        }
+        return words.filter { !$0.isEmpty }
+    }
+
+    /// The rules that may be allowed in one go: connector tools that plainly just read. A shell program or a
+    /// file rule is never among them, because even one that only looks can usually be made to do more.
     public static func safeRules(in suggestions: [RuleSuggestion]) -> [String] {
-        suggestions.filter { $0.caution == nil }.map(\.rule)
+        suggestions.filter(\.isBulkSafe).map(\.rule)
     }
 
     /// True when the text is one well-formed rule and cannot be read as several: no comma or line break,
@@ -110,7 +133,14 @@ public enum ToolPermissions {
 
     /// One suggestion per thing a run was refused, in the order it was refused, leaving out what
     /// `allowed` already covers. `denials` are a run's refused calls as `ToolResult` describes them.
-    public static func suggestions(denials: [String], allowed: [String]) -> [RuleSuggestion] {
+    public static func suggestions(
+        denials: [String], allowed: [String],
+        isRegularFile: (String) -> Bool = { path in
+            var isDirectory: ObjCBool = false
+            let expanded = (path as NSString).expandingTildeInPath
+            return FileManager.default.fileExists(atPath: expanded, isDirectory: &isDirectory) && !isDirectory.boolValue
+        }
+    ) -> [RuleSuggestion] {
         var suggestions: [RuleSuggestion] = []
         for denial in denials {
             let found: [RuleSuggestion]
@@ -129,17 +159,21 @@ public enum ToolPermissions {
                 let rule = path.hasPrefix("/") ? "Read(/\(path))" : "Read(\(path))"
                 // Nothing that is a pattern character in a rule; such a path can't be offered safely.
                 let isPlainPath = !path.contains { "(),*?[]!\\".contains($0) || $0.isNewline }
-                let isFolder = path.hasSuffix("/") || path == "~" || path == "."
+                // Judged by what is on disk, not by how the path looks: only one existing file is free of warnings.
+                let isOneFile = path.hasPrefix("/") && !path.hasSuffix("/")
+                    && !path.components(separatedBy: "/").contains("..") && isRegularFile(path)
                 found = !isPlainPath || allowed.contains(rule) ? [] : [
                     RuleSuggestion(
                         rule: rule, label: "Read \(path)", attempt: path,
-                        caution: isFolder ? "This is a folder, so it allows reading everything inside it." : nil),
+                        caution: isOneFile ? nil : "This isn't one existing file, so it may allow reading a whole folder."),
                 ]
             } else if !denial.contains(": ") {
                 // A bare "Bash" would allow every command, so it is never offered at all.
+                let caution = caution(forTool: denial)
                 found = denial == "Bash" || !isPlainName(denial, extra: "_-") || covers(allowed, tool: denial) ? [] : [
                     RuleSuggestion(
-                        rule: denial, label: label(forTool: denial), attempt: denial, caution: caution(forTool: denial)),
+                        rule: denial, label: label(forTool: denial), attempt: denial, caution: caution,
+                        isBulkSafe: caution == nil),
                 ]
             } else {
                 found = []

@@ -46,8 +46,8 @@ struct ToolPermissionsTests {
         let cautioned = suggestions.filter { $0.caution?.contains("runs other programs") == true }.map(\.rule)
         #expect(cautioned == ["Bash(env *)", "Bash(sudo *)", "Bash(bash *)", "Bash(xargs *)"])
         #expect(suggestions.first { $0.rule == "Bash(grep *)" }?.caution == nil)
-        // "Allow All" never includes them.
-        #expect(ToolPermissions.safeRules(in: suggestions) == ["Bash(grep *)"])
+        // "Allow All" never includes a shell rule: even a program that only looks has flags that do more.
+        #expect(ToolPermissions.safeRules(in: suggestions).isEmpty)
     }
 
     @Test func testOnlyProgramsKnownToJustLookAreFreeOfWarnings() -> Void {
@@ -79,6 +79,35 @@ struct ToolPermissionsTests {
         #expect(!suggestions.contains { $0.rule == "Bash" })
         #expect(ToolPermissions.safeRules(in: suggestions) == ["mcp__claude_ai_Slack__slack_read_channel"])
         #expect(suggestions.first { $0.rule == "mcp__claude_ai_Slack__slack_send_message" }?.caution != nil)
+    }
+
+    @Test func testProgramsWithFlagsThatWriteOrRunAreWarnedAbout() -> Void {
+        let suggestions = ToolPermissions.suggestions(denials: ["Bash: sort x | rg y | tree"], allowed: [])
+        #expect(suggestions.map { $0.caution != nil } == [true, true, true])
+    }
+
+    @Test func testOnlyConnectorToolsThatClearlyReadAreAllowedInBulk() -> Void {
+        let suggestions = ToolPermissions.suggestions(
+            denials: [
+                "mcp__a__read_channel", "mcp__a__searchUsers", "mcp__a__list-items", "mcp__a__get_thing",
+                "mcp__a__sendMessage", "mcp__a__mystery", "mcp__a__read_and_delete", "mcp__a__run_query",
+                "Bash: ls", "Read: /etc/hosts",
+            ], allowed: [])
+        #expect(ToolPermissions.safeRules(in: suggestions) == [
+            "mcp__a__read_channel", "mcp__a__searchUsers", "mcp__a__list-items", "mcp__a__get_thing",
+        ])
+        for rule in ["mcp__a__sendMessage", "mcp__a__mystery", "mcp__a__read_and_delete", "mcp__a__run_query"] {
+            #expect(suggestions.first { $0.rule == rule }?.caution != nil)
+        }
+    }
+
+    @Test func testAReadRuleIsOnlyFreeOfWarningsForAnExistingFile() -> Void {
+        let files: Set<String> = ["/data/report.txt"]
+        let suggestions = ToolPermissions.suggestions(
+            denials: ["Read: /data/report.txt", "Read: /data", "Read: /data/missing.txt", "Read: /data/../etc/x", "Read: ~/notes"],
+            allowed: [], isRegularFile: { files.contains($0) })
+        #expect(suggestions.map { $0.caution == nil } == [true, false, false, false, false])
+        #expect(ToolPermissions.safeRules(in: suggestions).isEmpty)
     }
 
     @Test func testASuggestionShowsTheCallItCameFrom() -> Void {

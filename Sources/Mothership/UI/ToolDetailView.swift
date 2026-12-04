@@ -94,7 +94,7 @@ struct ToolDetailView: View {
                     Spacer()
                     let safe = ToolPermissions.safeRules(in: suggestions)
                     if safe.count > 1 {
-                        Button(safe.count == suggestions.count ? "Allow All" : "Allow the \(safe.count) Without Warnings") {
+                        Button(safe.count == suggestions.count ? "Allow All" : "Allow the \(safe.count) Read-Only Tools") {
                             state.allow(safe, in: ref)
                         }
                     }
