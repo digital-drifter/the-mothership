@@ -168,6 +168,31 @@ extension AppState {
         return result
     }
 
+    /// Starts every tool whose interval has passed or whose set time has come. The app calls this every
+    /// few seconds while it is open.
+    public func runDueTools() async -> Void {
+        guard hasLoadedConfig, !isStartingDueTools else { return }
+        isStartingDueTools = true
+        defer { isStartingDueTools = false }
+        let moment = now()
+        let previous = lastToolTick
+        lastToolTick = moment
+        let tools = allToolRefs().compactMap { ref in config.tool(ref.slug, in: ref.scope).map { (ref: ref, tool: $0) } }
+        let lastStart = toolRuns.compactMapValues { $0.map(\.startedAt).max() }
+        let running = Set(toolRuns.filter { $0.value.contains { $0.finishedAt == nil } }.keys).union(startingTools)
+        for (ref, trigger) in ToolScheduler.due(
+            tools: tools, lastStart: lastStart, running: running, previousTick: previous, now: moment) {
+            await runTool(ref, input: nil, trigger: trigger)
+        }
+    }
+
+    /// Switches a tool's own schedule off or back on. Running it by hand always works.
+    public func setPaused(_ paused: Bool, for ref: ToolRef) -> Void {
+        guard var tool = config.tool(ref.slug, in: ref.scope), tool.isPaused != paused else { return }
+        tool.isPaused = paused
+        saveTool(tool, scope: ref.scope)
+    }
+
     /// Ends the tool's running sessions. A background run that was under way is recorded as stopped.
     public func stopTool(_ ref: ToolRef) async -> Void {
         await killSessions(sessions(of: ref, in: panes).filter { !$0.isDead }.map(\.sessionName))
@@ -282,7 +307,16 @@ extension AppState {
         record.denials = outcome.denials
         record.sessionID = outcome.sessionID
         record.finishedAt = now()
+        // What this run found that no earlier run showed and the user hasn't dismissed.
+        let runID = record.id
+        let known = Set((toolRuns[ref.id] ?? []).filter { $0.id != runID }.flatMap(\.itemKeys))
+            .union(dismissedToolItems[ref.id] ?? [])
+        let fresh = Set(record.itemKeys).subtracting(known).count
         store(record, for: ref)
+        // Nobody was watching a run that started by itself, so say when it found something.
+        if record.trigger != .manual, fresh > 0, let name = config.tool(ref.slug, in: ref.scope)?.name {
+            onToolItems?(ref, name, fresh)
+        }
     }
 
     /// Drops what is kept for the tools of a project that has just been removed.

@@ -28,13 +28,19 @@ public final class AppState {
     @ObservationIgnored var panes: [PaneInfo] = []
     /// Tool sessions whose result is being read, so overlapping refreshes read each only once.
     @ObservationIgnored var collectingTools: Set<String> = []
+    /// Called when a run that started by itself found things the user has not seen: the tool, its name
+    /// and how many.
+    @ObservationIgnored public var onToolItems: ((ToolRef, String, Int) -> Void)?
+    /// When the scheduler last looked, so a set time is started once.
+    @ObservationIgnored var lastToolTick: Date?
+    @ObservationIgnored var isStartingDueTools = false
     /// The Claude Code command that tools run: a name for the login shell to find, or a full path.
     @ObservationIgnored var claudeCommand = "claude"
     /// Tools with a Run in flight, so a double click starts one run.
     @ObservationIgnored var startingTools: Set<String> = []
     @ObservationIgnored private var respawns = RespawnTracker()
     /// False until the store has been loaded; until then every command would look like an orphan.
-    @ObservationIgnored private var hasLoadedConfig = false
+    @ObservationIgnored var hasLoadedConfig = false
     /// False when an unreadable file could not be moved aside; saving would overwrite it.
     @ObservationIgnored private var canSave = true
     /// Refreshes overlap (the 1 s loop and actions); a list older than the one shown is discarded.
@@ -377,11 +383,12 @@ public final class AppState {
     func rebuildSections() -> Void {
         let counts = toolNewCounts()
         let working = Set(toolRuns.filter { $0.value.contains { $0.finishedAt == nil } }.keys)
+        let failed = Set(toolRuns.filter { $0.value.first { $0.finishedAt != nil }?.failure != nil }.keys)
         sections = SidebarBuilder.build(
             config: config, panes: panes, now: Int(now().timeIntervalSince1970), newCounts: counts,
-            workingTools: working)
+            workingTools: working, failedTools: failed)
         let rows = SidebarBuilder.toolRows(
-            scope: .app, tools: config.tools, panes: panes, newCounts: counts, working: working)
+            scope: .app, tools: config.tools, panes: panes, newCounts: counts, working: working, failed: failed)
         if rows != appTools { appTools = rows }
     }
 }

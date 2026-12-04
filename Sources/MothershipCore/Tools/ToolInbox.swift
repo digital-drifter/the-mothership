@@ -43,16 +43,33 @@ public struct ToolRow: Identifiable, Equatable, Sendable {
     public var newCount: Int
     /// The live sessions a session-mode tool has open.
     public var sessions: [SidebarItem]
+    /// Whether the tool runs by itself.
+    public var schedule: Schedule
+    /// The most recent finished run produced nothing usable.
+    public var lastRunFailed: Bool
+
+    public enum Schedule: Equatable, Sendable {
+        /// Only runs when the user starts it.
+        case none
+        case active
+        /// Has a schedule, which the user has switched off for now.
+        case paused
+    }
 
     public var id: String { ref.id }
 
-    public init(ref: ToolRef, name: String, mode: ToolConfig.Mode, isRunning: Bool, newCount: Int, sessions: [SidebarItem]) {
+    public init(
+        ref: ToolRef, name: String, mode: ToolConfig.Mode, isRunning: Bool, newCount: Int, sessions: [SidebarItem],
+        schedule: Schedule = .none, lastRunFailed: Bool = false
+    ) {
         self.ref = ref
         self.name = name
         self.mode = mode
         self.isRunning = isRunning
         self.newCount = newCount
         self.sessions = sessions
+        self.schedule = schedule
+        self.lastRunFailed = lastRunFailed
     }
 }
 

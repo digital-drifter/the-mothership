@@ -249,6 +249,117 @@ struct AppStateToolsTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
+    // MARK: - Unattended runs
+
+    private func finish(_ state: AppState, _ tmux: FakeTmux, ref: ToolRef, items: String) async throws -> Void {
+        let run = try #require(state.toolRuns[ref.id]?.first)
+        let result = #"{"is_error":false,"structured_output":{"summary":"s","items":["# + items + #"]}}"#
+        try Data(result.utf8).write(to: state.toolRunDirectory(ref, run: run.id).appendingPathComponent("result.json"))
+        await tmux.script([[toolPane(state, ref: ref, dead: true)], []])
+        await state.refresh()
+    }
+
+    @Test func testAnIntervalToolStartsByItselfAndNotAgainWhileRunning() async throws -> Void {
+        let tmux = FakeTmux()
+        let clock = TestClock(seconds: 1_800_000_000)
+        let (state, _) = try makeState(tmux: tmux, now: { clock.date })
+        var every5 = tool()
+        every5.intervalMinutes = 5
+        state.saveTool(every5, scope: .app)
+
+        await state.runDueTools()
+        #expect(state.toolRuns[appRef.id]?.first?.trigger == .interval)
+        #expect(await newSessionCalls(tmux).count == 1)
+
+        try await finish(state, tmux, ref: appRef, items: "")
+        clock.seconds += 60
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).count == 1)
+
+        clock.seconds += 300
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).count == 2)
+
+        // Still working long after: it is not started on top of itself.
+        await tmux.script([[toolPane(state, ref: appRef, dead: false)]])
+        clock.seconds += 900
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).count == 2)
+    }
+
+    @Test func testAPausedToolDoesNotStartByItself() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        var every5 = tool()
+        every5.intervalMinutes = 5
+        state.saveTool(every5, scope: .app)
+        state.setPaused(true, for: appRef)
+        #expect(state.config.tools[0].isPaused)
+        #expect(state.appTools.first?.schedule == .paused)
+
+        await state.runDueTools()
+        #expect(await newSessionCalls(tmux).isEmpty)
+
+        state.setPaused(false, for: appRef)
+        #expect(state.appTools.first?.schedule == .active)
+    }
+
+    @Test func testAToolWithoutAScheduleShowsNone() throws -> Void {
+        let (state, _) = try makeState(tmux: FakeTmux())
+        state.saveTool(tool(), scope: .app)
+        #expect(state.appTools.first?.schedule == ToolRow.Schedule.none)
+    }
+
+    @Test func testNewItemsFromAnUnattendedRunAreAnnounced() async throws -> Void {
+        let tmux = FakeTmux()
+        let clock = TestClock(seconds: 1_800_000_000)
+        let (state, _) = try makeState(tmux: tmux, now: { clock.date })
+        var every5 = tool()
+        every5.intervalMinutes = 5
+        state.saveTool(every5, scope: .app)
+        var announced: [(ref: ToolRef, name: String, count: Int)] = []
+        state.onToolItems = { ref, name, count in announced.append((ref, name, count)) }
+
+        await state.runDueTools()
+        try await finish(state, tmux, ref: appRef, items: #"{"id":"m1","title":"A","body":"b"},{"id":"m2","title":"B","body":"b"}"#)
+        #expect(announced.map(\.count) == [2])
+        #expect(announced.first?.name == "Triage")
+        #expect(announced.first?.ref == appRef)
+
+        // The same things seen again are not news; one new thing is.
+        clock.seconds += 400
+        await state.runDueTools()
+        try await finish(state, tmux, ref: appRef, items: #"{"id":"m1","title":"A","body":"b"},{"id":"m3","title":"C","body":"b"}"#)
+        #expect(announced.map(\.count) == [2, 1])
+
+        // Nothing found: nothing announced.
+        clock.seconds += 400
+        await state.runDueTools()
+        try await finish(state, tmux, ref: appRef, items: "")
+        #expect(announced.map(\.count) == [2, 1])
+    }
+
+    @Test func testARunStartedByHandIsNotAnnounced() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        var count = 0
+        state.onToolItems = { _, _, _ in count += 1 }
+        await state.runTool(appRef, input: nil)
+        try await finish(state, tmux, ref: appRef, items: #"{"title":"A","body":"b"}"#)
+        #expect(count == 0)
+    }
+
+    @Test func testARowShowsThatItsLastRunFailed() async throws -> Void {
+        let tmux = FakeTmux()
+        let (state, _) = try makeState(tmux: tmux)
+        state.saveTool(tool(), scope: .app)
+        await state.runTool(appRef, input: nil)
+        await tmux.script([[toolPane(state, ref: appRef, dead: true, status: 1)], []])
+        await state.refresh()
+        #expect(state.appTools.first?.lastRunFailed == true)
+    }
+
     @Test func testDismissingHidesAnItemForGood() async throws -> Void {
         let tmux = FakeTmux()
         let (state, _) = try makeState(tmux: tmux)

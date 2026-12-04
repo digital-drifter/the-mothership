@@ -60,7 +60,7 @@ public enum SidebarBuilder {
     /// `now` is epoch seconds, compared with each pane's `lastActivity`.
     public static func build(
         config: MothershipConfig, panes: [PaneInfo], now: Int = 0, newCounts: [String: Int] = [:],
-        workingTools: Set<String> = []
+        workingTools: Set<String> = [], failedTools: Set<String> = []
     ) -> [ProjectSection] {
         let busy = Set(panes.filter { pane in
             guard pane.kind == .agent, !pane.isDead, let last = pane.lastActivity else { return false }
@@ -74,7 +74,7 @@ public enum SidebarBuilder {
             if !section.isOrphan, let project = config.projects.first(where: { $0.slug == section.id }) {
                 section.tools = toolRows(
                     scope: .project(project.slug), tools: project.tools, panes: panes, newCounts: newCounts,
-                    working: workingTools)
+                    working: workingTools, failed: failedTools)
             }
             return section
         }
@@ -83,7 +83,8 @@ public enum SidebarBuilder {
     /// One row per tool. `newCounts` is each tool's number of result items not yet dismissed, by `ToolRef.id`;
     /// `working` names the tools with a run under way, which shows before (and after) their session is listed.
     public static func toolRows(
-        scope: ToolScope, tools: [ToolConfig], panes: [PaneInfo], newCounts: [String: Int], working: Set<String> = []
+        scope: ToolScope, tools: [ToolConfig], panes: [PaneInfo], newCounts: [String: Int], working: Set<String> = [],
+        failed: Set<String> = []
     ) -> [ToolRow] {
         let scoped = panes.filter { $0.kind == .tool && $0.project == scope.projectID }
         return tools.map { tool in
@@ -94,8 +95,16 @@ public enum SidebarBuilder {
             return ToolRow(
                 ref: ref, name: tool.name, mode: tool.mode,
                 isRunning: mine.contains { !$0.isDead } || working.contains(ref.id),
-                newCount: newCounts[ref.id] ?? 0, sessions: sessions)
+                newCount: newCounts[ref.id] ?? 0, sessions: sessions, schedule: schedule(of: tool),
+                lastRunFailed: failed.contains(ref.id))
         }
+    }
+
+    private static func schedule(of tool: ToolConfig) -> ToolRow.Schedule {
+        let hasSchedule = tool.mode == .background
+            && ((tool.intervalMinutes ?? 0) >= 1 || tool.times.contains { !$0.weekdays.isEmpty })
+        guard hasSchedule else { return .none }
+        return tool.isPaused ? .paused : .active
     }
 
     private static func sections(config: MothershipConfig, panes: [PaneInfo]) -> [ProjectSection] {
